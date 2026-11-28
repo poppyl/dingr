@@ -73,7 +73,7 @@ export function createMemoryDb(userId = 'user-1'): MemoryDb {
       return { data: null, error: null }
     }
 
-    return query
+    return query as MemoryQuery
   }
 
   return {
