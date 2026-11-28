@@ -7,10 +7,12 @@ type Row = Record<string, unknown>
 const db = {
   tables: {} as Record<string, Row[]>,
   failMembership: false,
+  failRole: false,
 }
 
-function reset(invite: Row, failMembership = false) {
+function reset(invite: Row, failMembership = false, failRole = false) {
   db.failMembership = failMembership
+  db.failRole = failRole
   db.tables = {
     invites: [invite],
     profile_club_roles: [],
@@ -47,6 +49,7 @@ vi.mock('@/lib/supabase/client', () => ({
         const matches = (existing: Row) => filters.every(([column, value]) => existing[column] === value)
         if (op === 'insert') {
           if (table === 'team_members' && db.failMembership) return { data: null, error: { code: 'XX000' } }
+          if (table === 'team_roles' && db.failRole) return { data: null, error: { code: 'XX000' } }
           rows.push({ ...(row || {}) })
           return { data: null, error: null }
         }
@@ -89,7 +92,7 @@ describe('accepting an invite on the screen', () => {
     expect(db.tables.team_members).toEqual([])
   })
 
-  it('removes the team role when joining the team fails', async () => {
+  it('adds no team role when joining the team fails', async () => {
     reset({
       id: 'inv-1',
       token: 'tok-1',
@@ -103,6 +106,23 @@ describe('accepting an invite on the screen', () => {
     expect(await screen.findByText(/failed to add you to the team/i)).toBeTruthy()
     await waitFor(() => expect(db.tables.team_roles).toEqual([]))
     expect(db.tables.team_members).toEqual([])
+    expect(db.tables.invites[0].status).toBe('pending')
+  })
+
+  it('removes the new membership when the team role cannot be saved', async () => {
+    reset({
+      id: 'inv-1',
+      token: 'tok-1',
+      email: 'ada@club.test',
+      role: 'player',
+      team_id: 'firsts',
+      status: 'pending',
+      team: { name: 'Firsts' },
+    }, false, true)
+    render(<CompleteInvitePage />)
+    expect(await screen.findByText(/failed to add the job/i)).toBeTruthy()
+    await waitFor(() => expect(db.tables.team_members).toEqual([]))
+    expect(db.tables.team_roles).toEqual([])
     expect(db.tables.invites[0].status).toBe('pending')
   })
 })

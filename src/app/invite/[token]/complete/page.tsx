@@ -67,27 +67,26 @@ export default function CompleteInvitePage() {
           return
         }
       } else {
-        const { error: roleError } = await supabase
-          .from('team_roles')
-          .insert({ profile_id: user.id, team_id: job.teamId, role: job.role })
-        if (roleError && roleError.code !== '23505') {
-          setError('Failed to add the job. Please contact an admin.')
-          setStatus('error')
-          return
-        }
         const { error: memberError } = await supabase
           .from('team_members')
           .insert({ team_id: membershipTeamId, profile_id: user.id })
         if (memberError && memberError.code !== '23505') {
-          if (!roleError) {
+          setError('Failed to add you to the team. Please contact an admin.')
+          setStatus('error')
+          return
+        }
+        const { error: roleError } = await supabase
+          .from('team_roles')
+          .insert({ profile_id: user.id, team_id: job.teamId, role: job.role })
+        if (roleError && roleError.code !== '23505') {
+          if (!memberError) {
             await supabase
-              .from('team_roles')
+              .from('team_members')
               .delete()
               .eq('profile_id', user.id)
               .eq('team_id', job.teamId)
-              .eq('role', job.role)
           }
-          setError('Failed to add you to the team. Please contact an admin.')
+          setError('Failed to add the job. Please contact an admin.')
           setStatus('error')
           return
         }
