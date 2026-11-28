@@ -13,8 +13,7 @@ export function opponentBattingOrder(
   const picked = lineup
     .map((row) => byId.get(row.opponent_player_id))
     .filter((player): player is NonNullable<typeof player> => Boolean(player))
-  const source = picked.length > 0 ? picked : players
-  return source.map((player) => ({
+  return picked.map((player) => ({
     id: player.id,
     name: player.name,
     kind: 'opponent' as const,

@@ -175,6 +175,10 @@ describe('home team bats in the bottom', () => {
         { opponent_player_id: 'opp-2' },
       ],
     ).map((batter) => batter.name)).toEqual(['Pat Guest', 'Kelly Guest'])
+    expect(opponentBattingOrder(
+      [{ id: 'opp-ziggy', name: 'Ziggy Extra', jersey_number: 1 }],
+      [],
+    )).toEqual([])
 
     expect(assignBattingOrders({ isHome: false, ours, theirs })).toEqual({
       home: theirs,
