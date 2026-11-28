@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { jobFromStored, jobWords } from '@/lib/invite-job'
 
 interface Invite {
   id: string
@@ -10,14 +11,26 @@ interface Invite {
   status: string
   token: string
   created_at: string
+  team_id: string | null
   team: {
+    id: string
     name: string
-  }
+  } | null
 }
 
 interface InviteListProps {
   isAdmin: boolean
   userId: string
+}
+
+function pendingWords(invite: Invite) {
+  const team = Array.isArray(invite.team) ? invite.team[0] : invite.team
+  const job = jobFromStored({
+    role: invite.role,
+    teamId: invite.team_id ?? team?.id ?? null,
+    teamName: team?.name ?? null,
+  })
+  return job ? jobWords(job) : ''
 }
 
 export default function InviteList({ isAdmin, userId }: InviteListProps) {
@@ -37,7 +50,8 @@ export default function InviteList({ isAdmin, userId }: InviteListProps) {
           status,
           token,
           created_at,
-          team:teams(name)
+          team_id,
+          team:teams(id, name)
         `)
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
@@ -99,7 +113,7 @@ export default function InviteList({ isAdmin, userId }: InviteListProps) {
             <tr key={invite.id} className="border-b last:border-0">
               <td className="py-3">{invite.email}</td>
               <td className="py-3">{invite.team?.name}</td>
-              <td className="py-3 capitalize">{invite.role || 'Player'}</td>
+              <td className="py-3">{pendingWords(invite)}</td>
               <td className="py-3 text-gray-500">
                 {new Date(invite.created_at).toLocaleDateString()}
               </td>

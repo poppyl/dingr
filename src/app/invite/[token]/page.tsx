@@ -3,18 +3,31 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { jobFromStored, jobWords } from '@/lib/invite-job'
 
 interface Invite {
   id: string
   email: string
   role: string | null
   status: string
+  team_id: string | null
   team: {
+    id: string
     name: string
-  }
+  } | null
   inviter: {
     full_name: string
   } | null
+}
+
+function inviteWords(invite: Invite | null) {
+  const team = Array.isArray(invite?.team) ? invite?.team[0] : invite?.team
+  const job = jobFromStored({
+    role: invite?.role ?? null,
+    teamId: invite?.team_id ?? team?.id ?? null,
+    teamName: team?.name ?? null,
+  })
+  return job ? jobWords(job) : 'This invite link is invalid or has expired.'
 }
 
 export default function InvitePage() {
@@ -38,7 +51,8 @@ export default function InvitePage() {
           email,
           role,
           status,
-          team:teams(name),
+          team_id,
+          team:teams(id, name),
           inviter:profiles!invited_by(full_name)
         `)
         .eq('token', token)
@@ -128,20 +142,11 @@ export default function InvitePage() {
             {invite?.inviter?.full_name || 'Someone'} has invited you to join
           </p>
           <p className="text-xl font-semibold text-blue-600 mt-1">
-            {invite?.team?.name}
+            {inviteWords(invite)}
           </p>
         </div>
 
         <div className="bg-white p-8 rounded-xl shadow-sm border border-gray-200 space-y-6">
-          <div className="text-center text-gray-600">
-            <p>Create your account to join the team</p>
-            {invite?.role && (
-              <p className="text-sm mt-1">
-                You&apos;ll be added as: <span className="font-medium capitalize">{invite.role}</span>
-              </p>
-            )}
-          </div>
-
           {/* Google Signup */}
           <button
             onClick={handleGoogleSignup}
