@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import ScoringInterface from './scoring-interface'
+import { assignBattingOrders, opponentBattingOrder, type Batter } from '@/lib/batting-order'
 
 export default async function ScoringSessionPage({ 
   params 
@@ -60,12 +61,17 @@ export default async function ScoringSessionPage({
     player: Array.isArray(item.player) ? item.player[0] : item.player
   }))
 
-  // Fetch opponent players
   const { data: awayPlayers } = await supabase
     .from('opponent_players')
     .select('id, name, jersey_number')
     .eq('opponent_team_id', opponentTeamId)
     .order('jersey_number')
+
+  const { data: opponentLineup } = await supabase
+    .from('opponent_lineups')
+    .select('batting_order, opponent_player_id')
+    .eq('event_id', eventId)
+    .order('batting_order')
 
   // Fetch current at-bat if one is in progress
   const { data: currentAtBat } = await supabase
@@ -103,12 +109,26 @@ export default async function ScoringSessionPage({
     } : null
   }
 
+  const ours: Batter[] = homeLineup
+    .filter((item) => item.player?.id)
+    .map((item) => ({
+      id: item.player.id,
+      name: item.player.full_name,
+      kind: 'ours' as const,
+    }))
+  const theirs: Batter[] = opponentBattingOrder(awayPlayers || [], opponentLineup || [])
+  const orders = assignBattingOrders({
+    isHome: Boolean(event?.is_home_game),
+    ours,
+    theirs,
+  })
+
   return (
     <ScoringInterface
       session={normalizedSession}
       currentState={currentState}
-      homeLineup={homeLineup}
-      awayPlayers={awayPlayers || []}
+      homeOrder={orders.home}
+      awayOrder={orders.away}
       currentAtBat={currentAtBat}
       recentPlays={recentPlays || []}
       userId={user.id}

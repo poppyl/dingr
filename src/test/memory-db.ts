@@ -12,6 +12,8 @@ type MemoryQuery = {
   insert: (row: MemoryRow) => MemoryQuery
   update: (patch: MemoryRow) => MemoryQuery
   delete: () => MemoryQuery
+  select: () => MemoryQuery
+  single: () => Promise<{ data: MemoryRow | null; error: null }>
   eq: (column: string, value: unknown) => MemoryQuery
   then: PromiseLike<unknown>['then']
 }
@@ -29,6 +31,7 @@ export function createMemoryDb(userId = 'user-1'): MemoryDb {
     let op: 'insert' | 'update' | 'delete' | null = null
     let row: MemoryRow | null = null
     let patch: MemoryRow | null = null
+    let inserted: MemoryRow | null = null
 
     const query = {
       insert(next: MemoryRow) {
@@ -45,6 +48,13 @@ export function createMemoryDb(userId = 'user-1'): MemoryDb {
         op = 'delete'
         return query
       },
+      select() {
+        return query
+      },
+      single() {
+        run()
+        return Promise.resolve({ data: inserted, error: null })
+      },
       eq(column: string, value: unknown) {
         filters.push([column, value])
         return query
@@ -60,7 +70,8 @@ export function createMemoryDb(userId = 'user-1'): MemoryDb {
 
     function run() {
       if (op === 'insert' && row) {
-        tables[table].push({ id: `row-${nextId++}`, ...row })
+        inserted = { id: `row-${nextId++}`, ...row }
+        tables[table].push(inserted)
       }
       if (op === 'update' && patch) {
         for (const existing of tables[table]) {
