@@ -10,6 +10,7 @@ import FieldLocationPicker from './field-location-picker'
 import RunnerAdvancementModal from './runner-advancement-modal'
 import type { BaseState, AtBatResult, HitType } from '@/types/scoring'
 import type { Batter } from '@/lib/batting-order'
+import { runsOnPlay } from '@/lib/scoring-runs'
 
 interface ScoringInterfaceProps {
   session: any
@@ -75,6 +76,7 @@ interface ActionSnapshot {
   atBatDbId?: string
   pitchDbId?: string
   recentPlays: any[]
+  inningScores: InningScore[]
 }
 
 interface InningScore {
@@ -126,7 +128,9 @@ export default function ScoringInterface({
   // ===== GAME STATE =====
   const [gameState, setGameState] = useState<GameState>({
     inning: currentState?.inning || 1,
-    isTopInning: currentState?.is_top_inning ?? true,
+    isTopInning: initialAtBat?.result === 'in_progress' && typeof initialAtBat.is_home_team === 'boolean'
+      ? !initialAtBat.is_home_team
+      : (currentState?.is_top_inning ?? true),
     outs: currentState?.outs || 0,
     homeScore: currentState?.home_score || 0,
     awayScore: currentState?.away_score || 0,
@@ -211,9 +215,10 @@ export default function ScoringInterface({
       atBatDbId,
       pitchDbId,
       recentPlays: [...recentPlays],
+      inningScores: inningScores.map((score) => ({ ...score })),
     }
     setActionHistory((prev: ActionSnapshot[]) => [snapshot, ...prev].slice(0, 20))
-  }, [gameState, balls, strikes, homeBatterIndex, awayBatterIndex, recentPlays])
+  }, [gameState, balls, strikes, homeBatterIndex, awayBatterIndex, recentPlays, inningScores])
 
   const undoLastAction = useCallback(async () => {
     if (actionHistory.length === 0) return
@@ -227,16 +232,24 @@ export default function ScoringInterface({
         await supabase.from('pitches').delete().eq('id', lastAction.pitchDbId)
       }
       if (lastAction.atBatDbId && lastAction.type === 'at_bat') {
-        await supabase.from('at_bats').delete().eq('id', lastAction.atBatDbId)
+        if (currentAtBat?.id && currentAtBat.id !== lastAction.atBatDbId) {
+          await supabase.from('at_bats').delete().eq('id', currentAtBat.id)
+        }
+        await supabase
+          .from('at_bats')
+          .update({ result: 'in_progress', status: 'draft', rbi: 0 })
+          .eq('id', lastAction.atBatDbId)
+        setCurrentAtBat({ id: lastAction.atBatDbId })
+        setNeedsNewAtBat(false)
       }
 
-      // Restore state
       setGameState(lastAction.gameState)
       setBalls(lastAction.balls)
       setStrikes(lastAction.strikes)
       setHomeBatterIndex(lastAction.homeBatterIndex)
       setAwayBatterIndex(lastAction.awayBatterIndex)
       setRecentPlays(lastAction.recentPlays)
+      setInningScores(lastAction.inningScores)
       setActionHistory(remaining)
       
       addActivity(`Undid: ${lastAction.description}`)
@@ -245,7 +258,7 @@ export default function ScoringInterface({
     } finally {
       setLoading(false)
     }
-  }, [actionHistory, supabase])
+  }, [actionHistory, currentAtBat, supabase])
 
   // ===== ACTIVITY FEED =====
   const addActivity = useCallback((message: string) => {
@@ -276,6 +289,7 @@ export default function ScoringInterface({
       
       const atBatData: any = {
         event_id: session.event_id,
+        session_id: session.id,
         inning: gameState.inning,
         is_home_team: isHomeBattingNow,
         result: 'in_progress',
@@ -456,16 +470,18 @@ export default function ScoringInterface({
       }
       setRecentPlays((prev: any[]) => [newPlay, ...prev].slice(0, 50))
 
-      const scoredOnTheBases = SCORED_ON_THE_BASES.includes(result)
-      if (rbi > 0) {
-        if (!scoredOnTheBases) {
-          if (!gameState.isTopInning) {
-            setGameState((prev: GameState) => ({ ...prev, homeScore: prev.homeScore + rbi }))
-          } else {
-            setGameState((prev: GameState) => ({ ...prev, awayScore: prev.awayScore + rbi }))
-          }
+      const advancedRuns = runsOnPlay(result, gameState)
+      const scoredOnTheBases = advancedRuns > 0 || SCORED_ON_THE_BASES.includes(result)
+      if (rbi > 0 && !scoredOnTheBases) {
+        if (!gameState.isTopInning) {
+          setGameState((prev: GameState) => ({ ...prev, homeScore: prev.homeScore + rbi }))
+        } else {
+          setGameState((prev: GameState) => ({ ...prev, awayScore: prev.awayScore + rbi }))
         }
-        updateInningScore(gameState.inning, rbi, !gameState.isTopInning)
+      }
+      const cellRuns = advancedRuns > 0 ? advancedRuns : rbi
+      if (cellRuns > 0) {
+        updateInningScore(gameState.inning, cellRuns, !gameState.isTopInning)
       }
 
       // Check for out
@@ -520,6 +536,31 @@ export default function ScoringInterface({
         advanceRunners(result, batterName)
       }
 
+      if (!demoMode && session?.id) {
+        let inning = gameState.inning
+        let isTop = gameState.isTopInning
+        let outs = gameState.outs
+        if (outsFromPlay > 0 && outs + outsFromPlay >= 3) {
+          if (isTop) isTop = false
+          else {
+            isTop = true
+            inning += 1
+          }
+          outs = 0
+        } else if (outsFromPlay > 0) {
+          outs += outsFromPlay
+        }
+        const added = advancedRuns > 0 ? advancedRuns : (scoredOnTheBases ? 0 : rbi)
+        await supabase.from('base_states').insert({
+          session_id: session.id,
+          inning,
+          is_top_inning: isTop,
+          outs,
+          home_score: gameState.homeScore + (!gameState.isTopInning ? added : 0),
+          away_score: gameState.awayScore + (gameState.isTopInning ? added : 0),
+        })
+      }
+
       addActivity(`${batterName} ${result.replace(/_/g, ' ')}${rbi > 0 ? ` (${rbi} RBI)` : ''}`)
       setCurrentAtBat(null)
       setNeedsNewAtBat(true)
@@ -529,7 +570,7 @@ export default function ScoringInterface({
     } finally {
       setLoading(false)
     }
-  }, [currentAtBat, demoMode, gameState, isHomeBatting, getCurrentBatterName, saveSnapshot, addActivity, supabase])
+  }, [currentAtBat, demoMode, gameState, isHomeBatting, getCurrentBatterName, saveSnapshot, addActivity, supabase, session])
 
   // ===== RUNNER ADVANCEMENT =====
   const advanceRunners = useCallback((result: string, batterName: string) => {

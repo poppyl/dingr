@@ -48,12 +48,12 @@ function sessionFor(isHome: boolean) {
   }
 }
 
-function renderScore(isHome: boolean, currentState?: Record<string, unknown>) {
+function renderScore(isHome: boolean, currentState?: Record<string, unknown> | null) {
   const orders = assignBattingOrders({ isHome, ours, theirs })
   return render(
     <ScoringInterface
       session={sessionFor(isHome)}
-      currentState={currentState ?? null}
+      currentState={(currentState ?? null) as null}
       homeOrder={orders.home}
       awayOrder={orders.away}
       currentAtBat={null}
@@ -291,4 +291,67 @@ describe('home team bats in the bottom', () => {
     expect(screen.queryByText('Casey Club')).toBeNull()
     expect(memory.tables.at_bats.find((row) => row.id === 'kept')?.result).toBe('single')
   })
+
+  it('counts one home run in the inning after it is undone', async () => {
+    const user = userEvent.setup()
+    renderScore(true)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    await enterScoring(user)
+    await homeRun(user)
+    await overview(user)
+    await user.click(screen.getByRole('button', { name: 'Options' }))
+    await user.click(screen.getByRole('button', { name: /undo/i }))
+    await waitFor(() => expect(lineScore('Glasgow')).toEqual(['Glasgow', '0', '0']))
+    await enterScoring(user)
+    await homeRun(user)
+    await overview(user)
+    expect(lineScore('Glasgow')).toEqual(['Glasgow', '1', '1'])
+    expect(sideScore('Glasgow')).toBe('1')
+  }, 30000)
+
+  it('puts an undone out back on the away batter', async () => {
+    const user = userEvent.setup()
+    renderScore(true)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    await enterScoring(user)
+    await strikeout(user)
+    await strikeout(user)
+    await strikeout(user)
+    expect(await screen.findByText('Casey Club')).toBeTruthy()
+    await overview(user)
+    await user.click(screen.getByRole('button', { name: 'Options' }))
+    await user.click(await screen.findByRole('button', { name: /undo/i }))
+    expect(await screen.findByText('Quinn Guest')).toBeTruthy()
+    expect(screen.getByText('Top')).toBeTruthy()
+    await enterScoring(user)
+    await calledStrike(user)
+    expect(await screen.findByText('Casey Club')).toBeTruthy()
+    const quinn = memory.tables.at_bats.find((row) => row.batter_opponent_id === 'opp-3')
+    expect(quinn?.is_home_team).toBe(false)
+    expect(quinn?.result).toBe('strikeout_looking')
+  }, 30000)
+
+  it('scores a reloaded bottom at-bat for the home team', async () => {
+    const user = userEvent.setup()
+    const orders = assignBattingOrders({ isHome: true, ours, theirs })
+    render(
+      <ScoringInterface
+        session={sessionFor(true)}
+        currentState={{ inning: 1, is_top_inning: true, outs: 0, home_score: 0, away_score: 0 } as null}
+        homeOrder={orders.home}
+        awayOrder={orders.away}
+        currentAtBat={{ id: 'open-1', result: 'in_progress', is_home_team: true }}
+        recentPlays={[]}
+        userId="user-1"
+      />,
+    )
+    expect(await screen.findByText('Casey Club')).toBeTruthy()
+    expect(screen.getByText('Bot')).toBeTruthy()
+    await enterScoring(user)
+    await homeRun(user)
+    await overview(user)
+    expect(sideScore('Edinburgh')).toBe('1')
+    expect(sideScore('Glasgow')).toBe('0')
+    expect(screen.getAllByText(/Bot 1/).length).toBeGreaterThan(0)
+  }, 30000)
 })
