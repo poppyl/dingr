@@ -53,3 +53,7 @@ _Avoid_: club role, admin
 **Player**:
 A **Team role**. The person plays for that team. A player can also be an **Admin**.
 _Avoid_: admin
+
+**Coach**:
+A job that is either a **Club role** or a **Team role**. Name the team when the job is only that team. A coach can also be an **Admin** or a **Player**.
+_Avoid_: a single job that replaces admin or player
