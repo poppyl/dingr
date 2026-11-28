@@ -8,4 +8,4 @@ export type {
   Runner,
 } from './types'
 export { mapUiPitch, RETROSHEET_ALIAS } from './codes'
-export { applyPitch } from './state'
+export { applyPitch, applyPlay } from './state'
