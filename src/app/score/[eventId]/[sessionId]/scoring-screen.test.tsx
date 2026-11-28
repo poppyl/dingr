@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assignBattingOrders, type Batter } from '@/lib/batting-order'
+import type { BaseState } from '@/types/scoring'
 import { createMemoryDb, type MemoryDb } from '@/test/memory-db'
 import ScoringInterface from './scoring-interface'
 
@@ -48,12 +49,31 @@ function sessionFor(isHome: boolean) {
   }
 }
 
-function renderScore(isHome: boolean, currentState?: Record<string, unknown> | null) {
+function saved(partial: Partial<BaseState> = {}): BaseState {
+  return {
+    id: 'state-1',
+    session_id: 'session-1',
+    inning: 1,
+    is_top_inning: true,
+    outs: 0,
+    home_score: 0,
+    away_score: 0,
+    runner_first_profile_id: null,
+    runner_first_opponent_id: null,
+    runner_second_profile_id: null,
+    runner_second_opponent_id: null,
+    runner_third_profile_id: null,
+    runner_third_opponent_id: null,
+    ...partial,
+  }
+}
+
+function renderScore(isHome: boolean, currentState: BaseState | null = null) {
   const orders = assignBattingOrders({ isHome, ours, theirs })
   return render(
     <ScoringInterface
       session={sessionFor(isHome)}
-      currentState={(currentState ?? null) as null}
+      currentState={currentState}
       homeOrder={orders.home}
       awayOrder={orders.away}
       currentAtBat={null}
@@ -236,7 +256,7 @@ describe('home team bats in the bottom', () => {
 
   it('three outs in the bottom start the next inning with the away team', async () => {
     const user = userEvent.setup()
-    renderScore(true, { inning: 1, is_top_inning: false, outs: 0, home_score: 0, away_score: 0 })
+    renderScore(true, saved({ is_top_inning: false }))
     expect(await screen.findByText('Casey Club')).toBeTruthy()
     expect(screen.getByText('Bot')).toBeTruthy()
     await enterScoring(user)
@@ -282,7 +302,7 @@ describe('home team bats in the bottom', () => {
     memory.tables.at_bats = [
       { id: 'kept', result: 'single', is_home_team: true, batter_profile_id: 'ours-9', rbi: 1 },
     ]
-    renderScore(false, { inning: 4, is_top_inning: false, outs: 1, home_score: 3, away_score: 2 })
+    renderScore(false, saved({ inning: 4, is_top_inning: false, outs: 1, home_score: 3, away_score: 2 }))
     expect(await screen.findByText('Pat Guest')).toBeTruthy()
     expect(screen.getByText('Bot')).toBeTruthy()
     expect(screen.getByText('Bot').parentElement?.textContent).toContain('4')
@@ -307,6 +327,34 @@ describe('home team bats in the bottom', () => {
     await overview(user)
     expect(lineScore('Glasgow')).toEqual(['Glasgow', '1', '1'])
     expect(sideScore('Glasgow')).toBe('1')
+  }, 30000)
+
+  it('reloads the score from before an undone home run', async () => {
+    const user = userEvent.setup()
+    renderScore(true)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    await enterScoring(user)
+    await homeRun(user)
+    await overview(user)
+    await user.click(screen.getByRole('button', { name: 'Options' }))
+    await user.click(screen.getByRole('button', { name: /undo/i }))
+    await waitFor(() => expect(lineScore('Glasgow')).toEqual(['Glasgow', '0', '0']))
+    const restored = memory.tables.base_states.at(-1)
+    expect(restored?.away_score).toBe(0)
+    cleanup()
+    renderScore(true, saved({
+      inning: restored?.inning as number,
+      is_top_inning: restored?.is_top_inning as boolean,
+      outs: restored?.outs as number,
+      home_score: restored?.home_score as number,
+      away_score: restored?.away_score as number,
+    }))
+    expect(sideScore('Glasgow')).toBe('0')
+    await enterScoring(user)
+    await homeRun(user)
+    await overview(user)
+    expect(sideScore('Glasgow')).toBe('1')
+    expect(lineScore('Glasgow')).toEqual(['Glasgow', '1', '1'])
   }, 30000)
 
   it('puts an undone out back on the away batter', async () => {
@@ -337,7 +385,7 @@ describe('home team bats in the bottom', () => {
     render(
       <ScoringInterface
         session={sessionFor(true)}
-        currentState={{ inning: 1, is_top_inning: true, outs: 0, home_score: 0, away_score: 0 } as null}
+        currentState={saved({ is_top_inning: true })}
         homeOrder={orders.home}
         awayOrder={orders.away}
         currentAtBat={{ id: 'open-1', result: 'in_progress', is_home_team: true }}

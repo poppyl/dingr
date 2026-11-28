@@ -41,6 +41,12 @@ interface GameState {
 
 const SCORED_ON_THE_BASES = ['single', 'double', 'triple', 'home_run', 'walk', 'hit_by_pitch']
 
+let baseStamp = Date.now()
+function nextBaseStamp() {
+  baseStamp += 1
+  return new Date(baseStamp).toISOString()
+}
+
 const DEMO_HOME_LINEUP: Batter[] = [
   { id: 'demo-home-1', name: 'Casey Mitchell', jersey: 7, kind: 'ours' },
   { id: 'demo-home-2', name: 'Jordan Rivera', jersey: 23, kind: 'ours' },
@@ -241,6 +247,17 @@ export default function ScoringInterface({
           .eq('id', lastAction.atBatDbId)
         setCurrentAtBat({ id: lastAction.atBatDbId })
         setNeedsNewAtBat(false)
+        if (session?.id && !demoMode) {
+          await supabase.from('base_states').insert({
+            session_id: session.id,
+            inning: lastAction.gameState.inning,
+            is_top_inning: lastAction.gameState.isTopInning,
+            outs: lastAction.gameState.outs,
+            home_score: lastAction.gameState.homeScore,
+            away_score: lastAction.gameState.awayScore,
+            created_at: nextBaseStamp(),
+          })
+        }
       }
 
       setGameState(lastAction.gameState)
@@ -258,7 +275,7 @@ export default function ScoringInterface({
     } finally {
       setLoading(false)
     }
-  }, [actionHistory, currentAtBat, supabase])
+  }, [actionHistory, currentAtBat, demoMode, session, supabase])
 
   // ===== ACTIVITY FEED =====
   const addActivity = useCallback((message: string) => {
@@ -558,6 +575,7 @@ export default function ScoringInterface({
           outs,
           home_score: gameState.homeScore + (!gameState.isTopInning ? added : 0),
           away_score: gameState.awayScore + (gameState.isTopInning ? added : 0),
+          created_at: nextBaseStamp(),
         })
       }
 
