@@ -98,14 +98,64 @@ export function applyPlay(
     case 'double_play':
     case 'sacrifice_bunt':
       break
-    case 'single':
-    case 'double':
-    case 'triple':
-    case 'home_run':
+    case 'single': {
+      runs = state.runnerThird ? 1 : 0
+      bases = {
+        runnerFirst: batter,
+        runnerSecond: state.runnerFirst,
+        runnerThird: state.runnerSecond,
+      }
+      break
+    }
+    case 'double': {
+      runs = (state.runnerThird ? 1 : 0) + (state.runnerSecond ? 1 : 0)
+      bases = {
+        runnerFirst: null,
+        runnerSecond: batter,
+        runnerThird: state.runnerFirst,
+      }
+      break
+    }
+    case 'triple': {
+      runs =
+        (state.runnerThird ? 1 : 0) +
+        (state.runnerSecond ? 1 : 0) +
+        (state.runnerFirst ? 1 : 0)
+      bases = {
+        runnerFirst: null,
+        runnerSecond: null,
+        runnerThird: batter,
+      }
+      break
+    }
+    case 'home_run': {
+      runs =
+        1 +
+        (state.runnerThird ? 1 : 0) +
+        (state.runnerSecond ? 1 : 0) +
+        (state.runnerFirst ? 1 : 0)
+      bases = { runnerFirst: null, runnerSecond: null, runnerThird: null }
+      break
+    }
     case 'error':
-    case 'fielders_choice':
-    case 'sacrifice_fly':
-      throw new Error(`applyPlay result not implemented: ${result}`)
+    case 'fielders_choice': {
+      // shortcut: FC/error do not put another runner out or advance trailing runners; upgrade when the advancement modal is wired.
+      bases = {
+        runnerFirst: batter,
+        runnerSecond: state.runnerSecond,
+        runnerThird: state.runnerThird,
+      }
+      break
+    }
+    case 'sacrifice_fly': {
+      runs = state.runnerThird ? 1 : 0
+      bases = {
+        runnerFirst: state.runnerFirst,
+        runnerSecond: state.runnerSecond,
+        runnerThird: null,
+      }
+      break
+    }
     default: {
       const _exhaustive: never = result
       throw new Error(`unknown play: ${_exhaustive}`)
