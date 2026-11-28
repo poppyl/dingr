@@ -1,5 +1,3 @@
--- Club roles and team roles sit beside profiles.role. The single role column stays.
-
 create table if not exists profile_club_roles (
   profile_id uuid not null references profiles(id) on delete cascade,
   role text not null check (role in ('admin', 'coach')),
