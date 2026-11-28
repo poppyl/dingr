@@ -5,21 +5,21 @@ The language of Edinburgh Baseball: who plays, and where.
 ## Language
 
 **Fixture**:
-One game on the calendar. It records where it is played, and which side bats in the bottom.
+One game on the calendar. It is either home or away.
 _Avoid_: event, session
 
+**Home team**:
+The side that bats in the bottom of each inning. On a home **Fixture**, that is our side.
+_Avoid_: bottom side
+
+**Away team**:
+The side that bats in the top of each inning. On an away **Fixture**, that is our side.
+_Avoid_: top side, visitors
+
 **Home**:
-A **Fixture** played at our ground.
-_Avoid_: batting last, the bottom of the inning, bottom side
+A **Fixture** at our ground. Our side is the **Home team**.
+_Avoid_: a venue word that says nothing about batting
 
 **Away**:
-A **Fixture** played at the other club's ground.
-_Avoid_: batting first, the top of the inning, top side
-
-**Bottom side**:
-The side that bats in the bottom of each inning of a **Fixture**. The **Fixture** names it. The venue does not.
-_Avoid_: home, home team
-
-**Top side**:
-The other side in a **Fixture**, the one that bats in the top of each inning.
-_Avoid_: away, visitors
+A **Fixture** at the other club's ground. The other club is the **Home team**.
+_Avoid_: a venue word that says nothing about batting
