@@ -3,6 +3,7 @@ import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import GameSignupButtons from './game-signup-buttons'
 import ActivitySignup from './activity-signup'
+import { FixtureAttendance, showsFixtureChoices } from './fixture-attendance'
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -84,9 +85,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
   // Separate signups by status (only event-level signups, not activity signups)
   const eventLevelSignups = event.signups?.filter((s: any) => !s.activity_id) || []
-  const confirmedSignups = eventLevelSignups.filter((s: any) => s.status === 'confirmed')
-  const maybeSignups = eventLevelSignups.filter((s: any) => s.status === 'interested')
-  const declinedSignups = eventLevelSignups.filter((s: any) => s.status === 'declined')
 
   const isAdmin = profile?.role === 'admin'
   const isCoach = profile?.role === 'coach'
@@ -204,7 +202,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           )}
 
           {/* Signup buttons for games */}
-          {event.type === 'game' && event.status !== 'cancelled' && (
+          {showsFixtureChoices(event) && (
             <div className="mt-6 pt-6 border-t border-gray-200">
               <GameSignupButtons 
                 eventId={event.id}
@@ -323,59 +321,13 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           <div className="bg-white rounded-xl p-6 border border-gray-200">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Attendance</h3>
             
-            <div className="space-y-6">
-              {/* I'm in */}
-              <div>
-                <h4 className="text-sm font-medium text-gray-700 mb-2">
-                  I&apos;m in ({confirmedSignups.length})
-                </h4>
-                {confirmedSignups.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {confirmedSignups.map((signup: any) => (
-                      <span key={signup.id} className="px-3 py-1 bg-green-50 text-green-700 text-sm rounded-full">
-                        {signup.profile?.full_name}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-500">No one confirmed yet</p>
-                )}
-              </div>
-
-              {/* Maybe */}
-              <div>
-                <h4 className="text-sm font-medium text-gray-700 mb-2">
-                  Maybe ({maybeSignups.length})
-                </h4>
-                {maybeSignups.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {maybeSignups.map((signup: any) => (
-                      <span key={signup.id} className="px-3 py-1 bg-yellow-50 text-yellow-700 text-sm rounded-full">
-                        {signup.profile?.full_name}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-500">No one marked as maybe</p>
-                )}
-              </div>
-
-              {/* Declined */}
-              {declinedSignups.length > 0 && (
-                <div>
-                  <h4 className="text-sm font-medium text-gray-700 mb-2">
-                    Out ({declinedSignups.length})
-                  </h4>
-                  <div className="flex flex-wrap gap-2">
-                    {declinedSignups.map((signup: any) => (
-                      <span key={signup.id} className="px-3 py-1 bg-red-50 text-red-700 text-sm rounded-full">
-                        {signup.profile?.full_name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <FixtureAttendance
+              signups={eventLevelSignups.map((signup: any) => ({
+                id: signup.id,
+                status: signup.status,
+                name: signup.profile?.full_name,
+              }))}
+            />
           </div>
         )}
       </main>
