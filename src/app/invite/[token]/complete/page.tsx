@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { applyJob, jobFromStored, prepareAccept } from '@/lib/invite-job'
+import { emptyPerson } from '@/lib/stacked-roles'
 
 export default function CompleteInvitePage() {
   const params = useParams()
@@ -20,54 +22,66 @@ export default function CompleteInvitePage() {
       const { data: { user } } = await supabase.auth.getUser()
       
       if (!user) {
-        setError('You must be logged in to accept this invite.')
+        router.replace(`/invite/${token}`)
+        return
+      }
+
+      const { data: invite, error: inviteError } = await supabase
+        .from('invites')
+        .select('id, email, team_id, role, status, team:teams(name)')
+        .eq('token', token)
+        .single()
+
+      const decision = prepareAccept(true, inviteError || !invite ? null : invite.status)
+      if (decision.action === 'sign-in') {
+        router.replace(`/invite/${token}`)
+        return
+      }
+      if (decision.action === 'stop' || !invite) {
+        setError(decision.action === 'stop' ? decision.message : 'This invite link is invalid or has expired.')
         setStatus('error')
         return
       }
 
-      // Get the invite
-      const { data: invite, error: inviteError } = await supabase
-        .from('invites')
-        .select('id, email, team_id, role, status')
-        .eq('token', token)
-        .single()
-
-      if (inviteError || !invite) {
+      const team = Array.isArray(invite.team) ? invite.team[0] : invite.team
+      const job = jobFromStored({
+        role: invite.role,
+        teamId: invite.team_id,
+        teamName: team?.name ?? null,
+      })
+      if (!job) {
         setError('This invite link is invalid or has expired.')
         setStatus('error')
         return
       }
 
-      if (invite.status !== 'pending') {
-        setError('This invite has already been used.')
-        setStatus('error')
-        return
-      }
-
-      // Update user's role if specified in invite
-      if (invite.role) {
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .update({ role: invite.role })
-          .eq('id', user.id)
-
-        if (profileError) {
-          console.error('Error updating profile role:', profileError)
+      const { membershipTeamId } = applyJob(emptyPerson(null), job)
+      if (job.kind === 'club') {
+        const { error: roleError } = await supabase
+          .from('profile_club_roles')
+          .insert({ profile_id: user.id, role: job.role })
+        if (roleError && roleError.code !== '23505') {
+          setError('Failed to add the job. Please contact an admin.')
+          setStatus('error')
+          return
         }
-      }
-
-      // Add user to team
-      const { error: memberError } = await supabase
-        .from('team_members')
-        .insert({
-          team_id: invite.team_id,
-          profile_id: user.id,
-        })
-
-      if (memberError && memberError.code !== '23505') { // Ignore duplicate key error
-        setError('Failed to add you to the team. Please contact an admin.')
-        setStatus('error')
-        return
+      } else {
+        const { error: roleError } = await supabase
+          .from('team_roles')
+          .insert({ profile_id: user.id, team_id: job.teamId, role: job.role })
+        if (roleError && roleError.code !== '23505') {
+          setError('Failed to add the job. Please contact an admin.')
+          setStatus('error')
+          return
+        }
+        const { error: memberError } = await supabase
+          .from('team_members')
+          .insert({ team_id: membershipTeamId, profile_id: user.id })
+        if (memberError && memberError.code !== '23505') {
+          setError('Failed to add you to the team. Please contact an admin.')
+          setStatus('error')
+          return
+        }
       }
 
       // Mark invite as accepted

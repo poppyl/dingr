@@ -2,39 +2,54 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { jobWords, sendableJobs, type InviteJob } from '@/lib/invite-job'
+import type { StackedPerson } from '@/lib/stacked-roles'
 
 interface Team {
   id: string
   name: string
 }
 
-interface InviteFormProps {
+export default function InviteForm({
+  teams,
+  person,
+  userId,
+}: {
   teams: Team[]
-  isAdmin: boolean
+  person: StackedPerson
   userId: string
-}
-
-export default function InviteForm({ teams, isAdmin, userId }: InviteFormProps) {
+}) {
+  const jobs = sendableJobs(person, teams)
   const [email, setEmail] = useState('')
-  const [teamId, setTeamId] = useState(teams[0]?.id || '')
-  const [role, setRole] = useState<string>('')
+  const [jobKey, setJobKey] = useState(jobs[0] ? jobKeyOf(jobs[0]) : '')
+  const [teamId, setTeamId] = useState('')
   const [loading, setLoading] = useState(false)
-  const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null)
-
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const supabase = createClient()
+  const selected = jobs.find((job) => jobKeyOf(job) === jobKey) ?? jobs[0]
+  const teamJobs = jobs.filter((job) => job.kind === 'team')
+  const teamsForJob = selected?.kind === 'team'
+    ? teams.filter((team) => teamJobs.some((job) => job.teamId === team.id && job.role === selected.role))
+    : []
+
+  if (!selected) return null
+
+  const chosenTeamId = teamsForJob.some((team) => team.id === teamId)
+    ? teamId
+    : teamsForJob[0]?.id || ''
+  const chosenTeamName = teamsForJob.find((team) => team.id === chosenTeamId)?.name || ''
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setMessage(null)
-
-    // Create the invite
+    const job = selected.kind === 'team' ? { ...selected, teamId: chosenTeamId, teamName: chosenTeamName } : selected
     const { data: invite, error } = await supabase
       .from('invites')
       .insert({
         email,
-        team_id: teamId,
-        role: isAdmin && role ? role : null,
+        team_id: job.kind === 'team' ? job.teamId : null,
+        role: job.role,
         invited_by: userId,
       })
       .select('token')
@@ -46,116 +61,86 @@ export default function InviteForm({ teams, isAdmin, userId }: InviteFormProps) 
       return
     }
 
-    // Generate invite link
     const inviteLink = `${window.location.origin}/invite/${invite.token}`
-
-    // For now, we'll just show the link (in production, you'd send an email)
-    setMessage({ 
-      type: 'success', 
-      text: `Invite created! Share this link: ${inviteLink}` 
-    })
-    
-    // Reset form
+    setMessage({ type: 'success', text: inviteLink })
     setEmail('')
-    setRole('')
     setLoading(false)
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {message && (
-        <div className={`p-3 rounded-lg text-sm ${
-          message.type === 'success' 
-            ? 'bg-green-50 text-green-700 border border-green-200' 
-            : 'bg-red-50 text-red-700 border border-red-200'
-        }`}>
-          {message.type === 'success' ? (
-            <div className="space-y-2">
-              <p>Invite created successfully!</p>
-              <div className="flex items-center gap-2">
-                <input 
-                  type="text" 
-                  readOnly 
-                  value={message.text.replace('Invite created! Share this link: ', '')}
-                  className="flex-1 p-2 bg-white border rounded text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(message.text.replace('Invite created! Share this link: ', ''))
-                  }}
-                  className="px-3 py-2 bg-green-600 text-white rounded text-xs hover:bg-green-700"
-                >
-                  Copy
-                </button>
-              </div>
-            </div>
-          ) : message.text}
+      {message?.type === 'error' && (
+        <div className="p-3 rounded-lg text-sm bg-red-50 text-red-700 border border-red-200">{message.text}</div>
+      )}
+      {message?.type === 'success' && (
+        <div className="p-3 rounded-lg text-sm bg-green-50 text-green-700 border border-green-200">
+          <p>Invite created successfully!</p>
+          <input type="text" readOnly value={message.text} className="mt-2 w-full p-2 bg-white border rounded text-xs" />
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
-            Email address
-          </label>
-          <input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="player@example.com"
-            required
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-          />
-        </div>
+      <div>
+        <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">Email address</label>
+        <input
+          id="email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+          className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+        />
+      </div>
 
+      <div>
+        <label htmlFor="job" className="block text-sm font-medium text-gray-700 mb-1">Job</label>
+        <select
+          id="job"
+          value={jobKeyOf(selected)}
+          onChange={(e) => setJobKey(e.target.value)}
+          className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+        >
+          {jobs
+            .filter((job, index) => jobs.findIndex((other) => jobKeyOf(other) === jobKeyOf(job)) === index)
+            .map((job) => (
+              <option key={jobKeyOf(job)} value={jobKeyOf(job)}>
+                {job.kind === 'club' ? jobWords(job) : job.role === 'coach' ? 'coach for a named team' : 'player for a named team'}
+              </option>
+            ))}
+        </select>
+      </div>
+
+      <p>{jobWords(selected.kind === 'team'
+        ? { ...selected, teamId: chosenTeamId, teamName: chosenTeamName }
+        : selected)}</p>
+
+      {selected.kind === 'team' && (
         <div>
-          <label htmlFor="team" className="block text-sm font-medium text-gray-700 mb-1">
-            Team
-          </label>
+          <label htmlFor="team" className="block text-sm font-medium text-gray-700 mb-1">Team</label>
           <select
             id="team"
-            value={teamId}
+            value={chosenTeamId}
             onChange={(e) => setTeamId(e.target.value)}
             required
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg"
           >
-            {teams.map((team) => (
-              <option key={team.id} value={team.id}>
-                {team.name}
-              </option>
+            {teamsForJob.map((team) => (
+              <option key={team.id} value={team.id}>{team.name}</option>
             ))}
           </select>
         </div>
-
-        {isAdmin && (
-          <div>
-            <label htmlFor="role" className="block text-sm font-medium text-gray-700 mb-1">
-              Role (optional)
-            </label>
-            <select
-              id="role"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-            >
-              <option value="">Default (Player)</option>
-              <option value="player">Player</option>
-              <option value="coach">Coach</option>
-              <option value="admin">Admin</option>
-            </select>
-          </div>
-        )}
-      </div>
+      )}
 
       <button
         type="submit"
-        disabled={loading || !email || !teamId}
-        className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        disabled={loading || !email || (selected.kind === 'team' && !chosenTeamId)}
+        className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg disabled:opacity-50"
       >
         {loading ? 'Creating...' : 'Create Invite'}
       </button>
     </form>
   )
+}
+
+function jobKeyOf(job: InviteJob) {
+  return job.kind === 'club' ? `club-${job.role}` : `team-${job.role}`
 }

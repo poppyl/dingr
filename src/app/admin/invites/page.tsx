@@ -21,21 +21,11 @@ export default async function InvitesPage() {
   }
 
   let teams: { id: string; name: string }[] = []
-  if (access.canInviteAnyJob) {
+  if (access.canInviteAnyJob || person.clubRoles.includes('coach')) {
     const { data } = await supabase.from('teams').select('id, name').order('name')
     teams = data || []
   } else {
     const allowed = new Map<string, { id: string; name: string }>()
-    if (person.clubRoles.includes('coach')) {
-      const { data } = await supabase
-        .from('team_members')
-        .select('team:teams(id, name)')
-        .eq('profile_id', user.id)
-      for (const membership of data || []) {
-        const team = Array.isArray(membership.team) ? membership.team[0] : membership.team
-        if (team?.id) allowed.set(team.id, team)
-      }
-    }
     for (const membership of person.memberships) {
       if (membership.roles.includes('coach')) {
         allowed.set(membership.teamId, { id: membership.teamId, name: membership.teamName })
@@ -61,9 +51,9 @@ export default async function InvitesPage() {
         {/* Invite form */}
         <div className="bg-white rounded-xl p-6 border border-gray-200">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Send New Invite</h2>
-          <InviteForm 
-            teams={teams || []} 
-            isAdmin={access.canInviteAnyJob} 
+          <InviteForm
+            teams={teams || []}
+            person={person}
             userId={user.id}
           />
         </div>

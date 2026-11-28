@@ -97,11 +97,11 @@ export function screenAccess(person: StackedPerson) {
 
 export function describeJobs(person: StackedPerson) {
   const jobs: string[] = []
-  if (person.clubRoles.includes('admin')) jobs.push('Admin')
-  if (person.clubRoles.includes('coach')) jobs.push('Coach')
+  if (person.clubRoles.includes('admin')) jobs.push('admin for the club')
+  if (person.clubRoles.includes('coach')) jobs.push('coach for the club')
   for (const membership of person.memberships) {
     for (const role of membership.roles) {
-      jobs.push(`${role === 'coach' ? 'Coach' : 'Player'} · ${membership.teamName}`)
+      jobs.push(`${role} for the ${membership.teamName}`)
     }
   }
   return jobs.join(', ')
