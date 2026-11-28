@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { applyJob, jobFromStored, prepareAccept } from '@/lib/invite-job'
+import { applyJob, jobFromStored, jobWords, prepareAccept } from '@/lib/invite-job'
 import { emptyPerson } from '@/lib/stacked-roles'
 
 export default function CompleteInvitePage() {
@@ -13,6 +13,7 @@ export default function CompleteInvitePage() {
   
   const [status, setStatus] = useState<'processing' | 'success' | 'error'>('processing')
   const [error, setError] = useState<string | null>(null)
+  const [finishedJob, setFinishedJob] = useState<string | null>(null)
   
   const supabase = createClient()
 
@@ -78,6 +79,14 @@ export default function CompleteInvitePage() {
           .from('team_members')
           .insert({ team_id: membershipTeamId, profile_id: user.id })
         if (memberError && memberError.code !== '23505') {
+          if (!roleError) {
+            await supabase
+              .from('team_roles')
+              .delete()
+              .eq('profile_id', user.id)
+              .eq('team_id', job.teamId)
+              .eq('role', job.role)
+          }
           setError('Failed to add you to the team. Please contact an admin.')
           setStatus('error')
           return
@@ -90,6 +99,7 @@ export default function CompleteInvitePage() {
         .update({ status: 'accepted' })
         .eq('id', invite.id)
 
+      setFinishedJob(jobWords(job))
       setStatus('success')
       
       // Redirect to dashboard after a short delay
@@ -132,7 +142,7 @@ export default function CompleteInvitePage() {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="max-w-md w-full text-center space-y-4">
         <div className="text-green-600 text-5xl">✓</div>
-        <h1 className="text-2xl font-bold text-gray-900">Welcome to the team!</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{finishedJob}</h1>
         <p className="text-gray-600">Redirecting you to the dashboard...</p>
       </div>
     </div>
