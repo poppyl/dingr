@@ -290,7 +290,7 @@ describe('home team bats in the bottom', () => {
     expect(await screen.findByText('Casey Club')).toBeTruthy()
     await overview(user)
     expect(screen.getByText('Bot')).toBeTruthy()
-    const outs = memory.tables.at_bats.filter((row) => row.result === 'out')
+    const outs = memory.tables.at_bats.filter((row) => row.result === 'flyout')
     expect(outs).toHaveLength(3)
     expect(outs.every((row) => row.is_home_team === false)).toBe(true)
   }, 30000)
