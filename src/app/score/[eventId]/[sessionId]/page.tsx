@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import ScoringInterface from './scoring-interface'
+import { assignBattingOrders, type Batter } from '@/lib/batting-order'
 
 export default async function ScoringSessionPage({ 
   params 
@@ -103,12 +104,31 @@ export default async function ScoringSessionPage({
     } : null
   }
 
+  const ours: Batter[] = homeLineup
+    .filter((item) => item.player?.id)
+    .map((item) => ({
+      id: item.player.id,
+      name: item.player.full_name,
+      kind: 'ours' as const,
+    }))
+  const theirs: Batter[] = (awayPlayers || []).map((player) => ({
+    id: player.id,
+    name: player.name,
+    kind: 'opponent' as const,
+    jersey: player.jersey_number ?? undefined,
+  }))
+  const orders = assignBattingOrders({
+    isHome: Boolean(event?.is_home_game),
+    ours,
+    theirs,
+  })
+
   return (
     <ScoringInterface
       session={normalizedSession}
       currentState={currentState}
-      homeLineup={homeLineup}
-      awayPlayers={awayPlayers || []}
+      homeOrder={orders.home}
+      awayOrder={orders.away}
       currentAtBat={currentAtBat}
       recentPlays={recentPlays || []}
       userId={user.id}

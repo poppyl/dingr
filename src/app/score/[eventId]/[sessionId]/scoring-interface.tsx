@@ -8,13 +8,14 @@ import PlayByPlayLog from './play-by-play-log'
 import BallInPlayMenu from './ball-in-play-menu'
 import FieldLocationPicker from './field-location-picker'
 import RunnerAdvancementModal from './runner-advancement-modal'
-import type { BaseState, LineupPlayer, OpponentPlayer, AtBatResult, HitType } from '@/types/scoring'
+import type { BaseState, AtBatResult, HitType } from '@/types/scoring'
+import type { Batter } from '@/lib/batting-order'
 
 interface ScoringInterfaceProps {
   session: any
   currentState: BaseState | null
-  homeLineup: LineupPlayer[]
-  awayPlayers: OpponentPlayer[]
+  homeOrder: Batter[]
+  awayOrder: Batter[]
   currentAtBat: any
   recentPlays: any[]
   userId: string
@@ -37,35 +38,30 @@ interface GameState {
   runnerThird: Runner | null
 }
 
-interface DemoPlayer {
-  id: string
-  name: string
-  jersey_number: number
-}
+const SCORED_ON_THE_BASES = ['single', 'double', 'triple', 'home_run', 'walk', 'hit_by_pitch']
 
-// Demo lineup data
-const DEMO_HOME_LINEUP: DemoPlayer[] = [
-  { id: 'demo-home-1', name: 'Casey Mitchell', jersey_number: 7 },
-  { id: 'demo-home-2', name: 'Jordan Rivera', jersey_number: 23 },
-  { id: 'demo-home-3', name: 'Alex Thompson', jersey_number: 12 },
-  { id: 'demo-home-4', name: 'Sam Williams', jersey_number: 44 },
-  { id: 'demo-home-5', name: 'Taylor Brown', jersey_number: 3 },
-  { id: 'demo-home-6', name: 'Morgan Davis', jersey_number: 15 },
-  { id: 'demo-home-7', name: 'Riley Johnson', jersey_number: 8 },
-  { id: 'demo-home-8', name: 'Jamie Garcia', jersey_number: 21 },
-  { id: 'demo-home-9', name: 'Drew Martinez', jersey_number: 5 },
+const DEMO_HOME_LINEUP: Batter[] = [
+  { id: 'demo-home-1', name: 'Casey Mitchell', jersey: 7, kind: 'ours' },
+  { id: 'demo-home-2', name: 'Jordan Rivera', jersey: 23, kind: 'ours' },
+  { id: 'demo-home-3', name: 'Alex Thompson', jersey: 12, kind: 'ours' },
+  { id: 'demo-home-4', name: 'Sam Williams', jersey: 44, kind: 'ours' },
+  { id: 'demo-home-5', name: 'Taylor Brown', jersey: 3, kind: 'ours' },
+  { id: 'demo-home-6', name: 'Morgan Davis', jersey: 15, kind: 'ours' },
+  { id: 'demo-home-7', name: 'Riley Johnson', jersey: 8, kind: 'ours' },
+  { id: 'demo-home-8', name: 'Jamie Garcia', jersey: 21, kind: 'ours' },
+  { id: 'demo-home-9', name: 'Drew Martinez', jersey: 5, kind: 'ours' },
 ]
 
-const DEMO_AWAY_LINEUP: DemoPlayer[] = [
-  { id: 'demo-away-1', name: 'Chris Anderson', jersey_number: 2 },
-  { id: 'demo-away-2', name: 'Pat O\'Brien', jersey_number: 17 },
-  { id: 'demo-away-3', name: 'Kelly Wong', jersey_number: 9 },
-  { id: 'demo-away-4', name: 'Quinn Foster', jersey_number: 32 },
-  { id: 'demo-away-5', name: 'Blake Torres', jersey_number: 11 },
-  { id: 'demo-away-6', name: 'Avery Nelson', jersey_number: 6 },
-  { id: 'demo-away-7', name: 'Jesse Cooper', jersey_number: 25 },
-  { id: 'demo-away-8', name: 'Cameron Reed', jersey_number: 14 },
-  { id: 'demo-away-9', name: 'Skyler Hughes', jersey_number: 4 },
+const DEMO_AWAY_LINEUP: Batter[] = [
+  { id: 'demo-away-1', name: 'Chris Anderson', jersey: 2, kind: 'opponent' },
+  { id: 'demo-away-2', name: "Pat O'Brien", jersey: 17, kind: 'opponent' },
+  { id: 'demo-away-3', name: 'Kelly Wong', jersey: 9, kind: 'opponent' },
+  { id: 'demo-away-4', name: 'Quinn Foster', jersey: 32, kind: 'opponent' },
+  { id: 'demo-away-5', name: 'Blake Torres', jersey: 11, kind: 'opponent' },
+  { id: 'demo-away-6', name: 'Avery Nelson', jersey: 6, kind: 'opponent' },
+  { id: 'demo-away-7', name: 'Jesse Cooper', jersey: 25, kind: 'opponent' },
+  { id: 'demo-away-8', name: 'Cameron Reed', jersey: 14, kind: 'opponent' },
+  { id: 'demo-away-9', name: 'Skyler Hughes', jersey: 4, kind: 'opponent' },
 ]
 
 interface ActionSnapshot {
@@ -90,8 +86,8 @@ interface InningScore {
 export default function ScoringInterface({
   session,
   currentState,
-  homeLineup: initialHomeLineup,
-  awayPlayers: initialAwayPlayers,
+  homeOrder,
+  awayOrder,
   currentAtBat: initialAtBat,
   recentPlays: initialPlays,
   userId
@@ -173,62 +169,34 @@ export default function ScoringInterface({
   })
 
   // ===== LINEUP MANAGEMENT =====
-  const homeLineup = demoMode ? DEMO_HOME_LINEUP : initialHomeLineup
-  const awayPlayers = demoMode ? DEMO_AWAY_LINEUP : initialAwayPlayers
+  const homeLineup = demoMode ? DEMO_HOME_LINEUP : homeOrder
+  const awayPlayers = demoMode ? DEMO_AWAY_LINEUP : awayOrder
 
-  // Check if we need demo mode
   useEffect(() => {
-    const hasNoLineup = (!initialHomeLineup || initialHomeLineup.length === 0) && 
-                        (!initialAwayPlayers || initialAwayPlayers.length === 0)
+    const hasNoLineup = homeOrder.length === 0 && awayOrder.length === 0
     if (hasNoLineup && !demoMode) {
       setShowDemoPrompt(true)
     }
-  }, [initialHomeLineup, initialAwayPlayers, demoMode])
+  }, [homeOrder, awayOrder, demoMode])
 
   // ===== CURRENT BATTER LOGIC =====
   const isHomeBatting = !gameState.isTopInning
   const currentBatterIndex = isHomeBatting ? homeBatterIndex : awayBatterIndex
 
   const getCurrentBatter = useCallback(() => {
-    if (isHomeBatting) {
-      const index = homeBatterIndex % homeLineup.length
-      return homeLineup[index] || homeLineup[0]
-    } else {
-      const index = awayBatterIndex % awayPlayers.length
-      return awayPlayers[index] || awayPlayers[0]
-    }
+    const order = isHomeBatting ? homeLineup : awayPlayers
+    if (order.length === 0) return undefined
+    const index = (isHomeBatting ? homeBatterIndex : awayBatterIndex) % order.length
+    return order[index]
   }, [isHomeBatting, homeBatterIndex, awayBatterIndex, homeLineup, awayPlayers])
 
   const getCurrentBatterName = useCallback(() => {
-    const batter = getCurrentBatter()
-    if (!batter) return 'Unknown Batter'
-    
-    if (demoMode) {
-      return (batter as DemoPlayer).name
-    }
-    
-    if (isHomeBatting) {
-      return (batter as LineupPlayer).player?.full_name || 'Unknown'
-    } else {
-      return (batter as OpponentPlayer).name || 'Unknown'
-    }
-  }, [getCurrentBatter, demoMode, isHomeBatting])
+    return getCurrentBatter()?.name || 'Unknown Batter'
+  }, [getCurrentBatter])
 
   const getCurrentBatterJersey = useCallback((): number | undefined => {
-    const batter = getCurrentBatter()
-    if (!batter) return undefined
-    
-    if (demoMode) {
-      return (batter as DemoPlayer).jersey_number
-    }
-    
-    if (isHomeBatting) {
-      // LineupPlayer type doesn't include jersey_number, but it may come from database join
-      return (batter as any).jersey_number ?? undefined
-    } else {
-      return (batter as OpponentPlayer).jersey_number ?? undefined
-    }
-  }, [getCurrentBatter, demoMode, isHomeBatting])
+    return getCurrentBatter()?.jersey
+  }, [getCurrentBatter])
 
   // ===== UNDO FUNCTIONALITY =====
   const saveSnapshot = useCallback((type: ActionSnapshot['type'], description: string, atBatDbId?: string, pitchDbId?: string) => {
@@ -287,12 +255,12 @@ export default function ScoringInterface({
   // ===== CREATE NEW AT-BAT =====
   const createNewAtBat = useCallback(async () => {
     if (demoMode) {
-      const batter = getCurrentBatter() as DemoPlayer
+      const batter = getCurrentBatter()
       setCurrentAtBat({
         id: `demo-at-bat-${Date.now()}`,
         _isDemo: true,
         _demoBatterName: batter?.name || 'Demo Batter',
-        _demoBatterJersey: batter?.jersey_number,
+        _demoBatterJersey: batter?.jersey,
       })
       setBalls(0)
       setStrikes(0)
@@ -316,10 +284,10 @@ export default function ScoringInterface({
         status: 'draft',
       }
 
-      if (isHomeBattingNow && batter) {
-        atBatData.batter_profile_id = (batter as LineupPlayer).player?.id
-      } else if (!isHomeBattingNow && batter) {
-        atBatData.batter_opponent_id = (batter as OpponentPlayer).id
+      if (batter?.kind === 'ours') {
+        atBatData.batter_profile_id = batter.id
+      } else if (batter?.kind === 'opponent') {
+        atBatData.batter_opponent_id = batter.id
       }
 
       const { data, error } = await supabase
@@ -488,15 +456,16 @@ export default function ScoringInterface({
       }
       setRecentPlays((prev: any[]) => [newPlay, ...prev].slice(0, 50))
 
-      // Update score if RBIs
+      const scoredOnTheBases = SCORED_ON_THE_BASES.includes(result)
       if (rbi > 0) {
-        if (!gameState.isTopInning) {
-          setGameState((prev: GameState) => ({ ...prev, homeScore: prev.homeScore + rbi }))
-          updateInningScore(gameState.inning, rbi, true)
-        } else {
-          setGameState((prev: GameState) => ({ ...prev, awayScore: prev.awayScore + rbi }))
-          updateInningScore(gameState.inning, rbi, false)
+        if (!scoredOnTheBases) {
+          if (!gameState.isTopInning) {
+            setGameState((prev: GameState) => ({ ...prev, homeScore: prev.homeScore + rbi }))
+          } else {
+            setGameState((prev: GameState) => ({ ...prev, awayScore: prev.awayScore + rbi }))
+          }
         }
+        updateInningScore(gameState.inning, rbi, !gameState.isTopInning)
       }
 
       // Check for out
@@ -538,14 +507,16 @@ export default function ScoringInterface({
 
       // Advance batter
       if (isHomeBatting) {
-        setHomeBatterIndex((prev: number) => (prev + 1) % 9)
+        const count = Math.max(homeLineup.length, 1)
+        setHomeBatterIndex((prev: number) => (prev + 1) % count)
       } else {
-        setAwayBatterIndex((prev: number) => (prev + 1) % 9)
+        const count = Math.max(awayPlayers.length, 1)
+        setAwayBatterIndex((prev: number) => (prev + 1) % count)
       }
 
 
       // Runner advancement for hits
-      if (['single', 'double', 'triple', 'home_run', 'walk', 'hit_by_pitch'].includes(result)) {
+      if (SCORED_ON_THE_BASES.includes(result)) {
         advanceRunners(result, batterName)
       }
 
