@@ -4,6 +4,8 @@ The language of Edinburgh Baseball: who plays, and where.
 
 ## Language
 
+### The game
+
 **Fixture**:
 One game on the calendar. It is either home or away.
 _Avoid_: event, session
@@ -23,3 +25,13 @@ _Avoid_: a venue word that says nothing about batting
 **Away**:
 A **Fixture** at the other club's ground. The other club is the **Home team**.
 _Avoid_: a venue word that says nothing about batting
+
+### Showing up
+
+**Availability**:
+A person's answer for one **Fixture**: in, maybe, or out.
+_Avoid_: signup
+
+**Slot request**:
+A person's ask for a turn during a training.
+_Avoid_: signup, availability
