@@ -30,6 +30,31 @@ export type EnginePitch =
 
 export type PlayResult = Exclude<AtBatResult, 'in_progress'>
 
+export type BoxAtBat = {
+  batterId: string
+  result: AtBatResult
+  rbi: number
+}
+
+export type BatterLine = {
+  batterId: string
+  pa: number
+  ab: number
+  h: number
+  doubles: number
+  triples: number
+  hr: number
+  bb: number
+  hbp: number
+  sf: number
+  sh: number
+  k: number
+  rbi: number
+  avg: number | null
+  obp: number | null
+  slg: number | null
+}
+
 export type ApplyPlayResult = {
   state: GameState
   runs: number
