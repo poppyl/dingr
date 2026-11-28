@@ -29,8 +29,8 @@ _Avoid_: a venue word that says nothing about batting
 ### Showing up
 
 **Availability**:
-A person's answer for one **Fixture**: in, maybe, or out.
-_Avoid_: signup
+A person's answer for one **Fixture**: in, maybe, or out. Out covers that **Fixture** only and leaves the rest of the day open.
+_Avoid_: signup, blackout, unavailable day
 
 **Slot request**:
 A person's ask for a turn during a training.
