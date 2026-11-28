@@ -41,12 +41,6 @@ interface GameState {
 
 const SCORED_ON_THE_BASES = ['single', 'double', 'triple', 'home_run', 'walk', 'hit_by_pitch']
 
-let baseStamp = Date.now()
-function nextBaseStamp() {
-  baseStamp += 1
-  return new Date(baseStamp).toISOString()
-}
-
 const DEMO_HOME_LINEUP: Batter[] = [
   { id: 'demo-home-1', name: 'Casey Mitchell', jersey: 7, kind: 'ours' },
   { id: 'demo-home-2', name: 'Jordan Rivera', jersey: 23, kind: 'ours' },
@@ -167,6 +161,7 @@ export default function ScoringInterface({
   const [isOnline, setIsOnline] = useState(true)
   const [offlineQueue, setOfflineQueue] = useState<any[]>([])
   const [scoringMode, setScoringMode] = useState(false)
+  const atBatEpoch = useRef(0)
   
   // Initialize inning scores for all innings from 1 to current
   const initialInning = currentState?.inning || 1
@@ -228,7 +223,8 @@ export default function ScoringInterface({
 
   const undoLastAction = useCallback(async () => {
     if (actionHistory.length === 0) return
-    
+    atBatEpoch.current += 1
+
     const [lastAction, ...remaining] = actionHistory
     setLoading(true)
 
@@ -255,7 +251,6 @@ export default function ScoringInterface({
             outs: lastAction.gameState.outs,
             home_score: lastAction.gameState.homeScore,
             away_score: lastAction.gameState.awayScore,
-            created_at: nextBaseStamp(),
           })
         }
       }
@@ -300,6 +295,7 @@ export default function ScoringInterface({
       return
     }
 
+    const epoch = atBatEpoch.current
     try {
       const isHomeBattingNow = !gameState.isTopInning
       const batter = getCurrentBatter()
@@ -328,6 +324,10 @@ export default function ScoringInterface({
         .single()
 
       if (error) throw error
+      if (epoch !== atBatEpoch.current) {
+        if (data?.id) await supabase.from('at_bats').delete().eq('id', data.id)
+        return
+      }
 
       setCurrentAtBat(data)
       setBalls(0)
@@ -575,7 +575,6 @@ export default function ScoringInterface({
           outs,
           home_score: gameState.homeScore + (!gameState.isTopInning ? added : 0),
           away_score: gameState.awayScore + (gameState.isTopInning ? added : 0),
-          created_at: nextBaseStamp(),
         })
       }
 
