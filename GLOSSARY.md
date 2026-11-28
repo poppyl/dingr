@@ -35,3 +35,21 @@ _Avoid_: signup, blackout, unavailable day
 **Slot request**:
 A person's ask for a turn during a training.
 _Avoid_: signup, availability
+
+### People
+
+**Club role**:
+A person's job for the whole club. It stays in place when they also play for a team.
+_Avoid_: team role
+
+**Admin**:
+A **Club role**. The person runs the app for the whole club. A club manager is an admin.
+_Avoid_: player
+
+**Team role**:
+A person's job on one team. It does not change their **Club role**.
+_Avoid_: club role, admin
+
+**Player**:
+A **Team role**. The person plays for that team. A player can also be an **Admin**.
+_Avoid_: admin
