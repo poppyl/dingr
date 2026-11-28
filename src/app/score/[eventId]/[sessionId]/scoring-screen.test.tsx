@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assignBattingOrders, type Batter } from '@/lib/batting-order'
+import { assignBattingOrders, opponentBattingOrder, type Batter } from '@/lib/batting-order'
 import type { BaseState } from '@/types/scoring'
 import { createMemoryDb, type MemoryDb } from '@/test/memory-db'
 import ScoringInterface from './scoring-interface'
@@ -112,6 +112,15 @@ async function strikeout(user: ReturnType<typeof userEvent.setup>) {
   await calledStrike(user)
 }
 
+async function flyOut(user: ReturnType<typeof userEvent.setup>) {
+  const play = screen.getByRole('button', { name: /ball in\s*play/i })
+  await waitFor(() => expect((play as HTMLButtonElement).disabled).toBe(false))
+  await user.click(play)
+  await user.click(await screen.findByRole('button', { name: /fly ball/i }))
+  await user.click(await screen.findByRole('button', { name: /^Out/ }))
+  await waitFor(() => expect(screen.queryByText('Processing...')).toBeNull())
+}
+
 async function homeRun(user: ReturnType<typeof userEvent.setup>) {
   const play = screen.getByRole('button', { name: /ball in\s*play/i })
   await waitFor(() => expect((play as HTMLButtonElement).disabled).toBe(false))
@@ -155,6 +164,18 @@ describe('home team bats in the bottom', () => {
       home: ours,
       away: theirs,
     })
+    expect(opponentBattingOrder(
+      [
+        { id: 'opp-ziggy', name: 'Ziggy Extra', jersey_number: 1 },
+        { id: 'opp-1', name: 'Pat Guest', jersey_number: 9 },
+        { id: 'opp-2', name: 'Kelly Guest', jersey_number: 4 },
+      ],
+      [
+        { opponent_player_id: 'opp-1' },
+        { opponent_player_id: 'opp-2' },
+      ],
+    ).map((batter) => batter.name)).toEqual(['Pat Guest', 'Kelly Guest'])
+
     expect(assignBattingOrders({ isHome: false, ours, theirs })).toEqual({
       home: theirs,
       away: ours,
@@ -252,6 +273,22 @@ describe('home team bats in the bottom', () => {
     expect(oursTop?.is_home_team).toBe(false)
     const theirBottom = memory.tables.at_bats.find((row) => row.batter_opponent_id === 'opp-1')
     expect(theirBottom?.is_home_team).toBe(true)
+  }, 30000)
+
+  it('three fly-ball outs in the top bring the home team up', async () => {
+    const user = userEvent.setup()
+    renderScore(true)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    await enterScoring(user)
+    await flyOut(user)
+    await flyOut(user)
+    await flyOut(user)
+    expect(await screen.findByText('Casey Club')).toBeTruthy()
+    await overview(user)
+    expect(screen.getByText('Bot')).toBeTruthy()
+    const outs = memory.tables.at_bats.filter((row) => row.result === 'out')
+    expect(outs).toHaveLength(3)
+    expect(outs.every((row) => row.is_home_team === false)).toBe(true)
   }, 30000)
 
   it('three outs in the bottom start the next inning with the away team', async () => {

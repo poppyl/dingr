@@ -502,7 +502,7 @@ export default function ScoringInterface({
       }
 
       // Check for out
-      const isOut = ['strikeout_swinging', 'strikeout_looking', 'groundout', 'flyout', 'lineout', 'popout', 'double_play'].includes(result)
+      const isOut = ['out', 'strikeout_swinging', 'strikeout_looking', 'groundout', 'flyout', 'lineout', 'popout', 'double_play'].includes(result)
       const outsFromPlay = result === 'double_play' ? 2 : (isOut ? 1 : 0)
 
       if (outsFromPlay > 0) {
