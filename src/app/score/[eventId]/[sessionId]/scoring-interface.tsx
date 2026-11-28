@@ -8,9 +8,24 @@ import PlayByPlayLog from './play-by-play-log'
 import BallInPlayMenu from './ball-in-play-menu'
 import FieldLocationPicker from './field-location-picker'
 import RunnerAdvancementModal from './runner-advancement-modal'
-import type { BaseState, AtBatResult, HitType } from '@/types/scoring'
+import type { BaseState } from '@/types/scoring'
 import type { Batter } from '@/lib/batting-order'
-import { runsOnPlay } from '@/lib/scoring-runs'
+import {
+  applyPitch,
+  applyPlay,
+  mapUiPitch,
+  type GameState,
+  type PlayResult,
+  type Runner,
+} from '@/lib/scoring'
+
+// The ball-in-play menu sends a generic "out". The engine only accepts a concrete PlayResult.
+function outResultForHit(hitType?: string): PlayResult {
+  if (hitType === 'line_drive') return 'lineout'
+  if (hitType === 'fly_ball') return 'flyout'
+  if (hitType === 'pop_fly') return 'popout'
+  return 'groundout'
+}
 
 interface ScoringInterfaceProps {
   session: any
@@ -21,25 +36,6 @@ interface ScoringInterfaceProps {
   recentPlays: any[]
   userId: string
 }
-
-interface Runner {
-  id: string
-  name: string
-  isOpponent: boolean
-}
-
-interface GameState {
-  inning: number
-  isTopInning: boolean
-  outs: number
-  homeScore: number
-  awayScore: number
-  runnerFirst: Runner | null
-  runnerSecond: Runner | null
-  runnerThird: Runner | null
-}
-
-const SCORED_ON_THE_BASES = ['single', 'double', 'triple', 'home_run', 'walk', 'hit_by_pitch']
 
 const DEMO_HOME_LINEUP: Batter[] = [
   { id: 'demo-home-1', name: 'Casey Mitchell', jersey: 7, kind: 'ours' },
@@ -69,10 +65,6 @@ interface ActionSnapshot {
   type: 'pitch' | 'at_bat' | 'runner'
   description: string
   gameState: GameState
-  balls: number
-  strikes: number
-  homeBatterIndex: number
-  awayBatterIndex: number
   atBatDbId?: string
   pitchDbId?: string
   recentPlays: any[]
@@ -132,20 +124,20 @@ export default function ScoringInterface({
       ? !initialAtBat.is_home_team
       : (currentState?.is_top_inning ?? true),
     outs: currentState?.outs || 0,
+    balls: 0,
+    strikes: 0,
     homeScore: currentState?.home_score || 0,
     awayScore: currentState?.away_score || 0,
     runnerFirst: null,
     runnerSecond: null,
     runnerThird: null,
+    homeBatterIndex: 0,
+    awayBatterIndex: 0,
   })
 
   // ===== AT-BAT STATE =====
   const [currentAtBat, setCurrentAtBat] = useState<any>(initialAtBat)
-  const [balls, setBalls] = useState(0)
-  const [strikes, setStrikes] = useState(0)
   const [pitchCount, setPitchCount] = useState(initialAtBat?.pitches?.length || 0)
-  const [homeBatterIndex, setHomeBatterIndex] = useState(0)
-  const [awayBatterIndex, setAwayBatterIndex] = useState(0)
 
   // ===== UI STATE =====
   const [showBallInPlay, setShowBallInPlay] = useState(false)
@@ -186,14 +178,14 @@ export default function ScoringInterface({
 
   // ===== CURRENT BATTER LOGIC =====
   const isHomeBatting = !gameState.isTopInning
-  const currentBatterIndex = isHomeBatting ? homeBatterIndex : awayBatterIndex
+  const currentBatterIndex = isHomeBatting ? gameState.homeBatterIndex : gameState.awayBatterIndex
 
   const getCurrentBatter = useCallback(() => {
     const order = isHomeBatting ? homeLineup : awayPlayers
     if (order.length === 0) return undefined
-    const index = (isHomeBatting ? homeBatterIndex : awayBatterIndex) % order.length
+    const index = (isHomeBatting ? gameState.homeBatterIndex : gameState.awayBatterIndex) % order.length
     return order[index]
-  }, [isHomeBatting, homeBatterIndex, awayBatterIndex, homeLineup, awayPlayers])
+  }, [isHomeBatting, gameState.homeBatterIndex, gameState.awayBatterIndex, homeLineup, awayPlayers])
 
   const getCurrentBatterName = useCallback(() => {
     return getCurrentBatter()?.name || 'Unknown Batter'
@@ -209,17 +201,13 @@ export default function ScoringInterface({
       type,
       description,
       gameState: { ...gameState },
-      balls,
-      strikes,
-      homeBatterIndex,
-      awayBatterIndex,
       atBatDbId,
       pitchDbId,
       recentPlays: [...recentPlays],
       inningScores: inningScores.map((score) => ({ ...score })),
     }
     setActionHistory((prev: ActionSnapshot[]) => [snapshot, ...prev].slice(0, 20))
-  }, [gameState, balls, strikes, homeBatterIndex, awayBatterIndex, recentPlays, inningScores])
+  }, [gameState, recentPlays, inningScores])
 
   const undoLastAction = useCallback(async () => {
     if (actionHistory.length === 0) return
@@ -256,10 +244,6 @@ export default function ScoringInterface({
       }
 
       setGameState(lastAction.gameState)
-      setBalls(lastAction.balls)
-      setStrikes(lastAction.strikes)
-      setHomeBatterIndex(lastAction.homeBatterIndex)
-      setAwayBatterIndex(lastAction.awayBatterIndex)
       setRecentPlays(lastAction.recentPlays)
       setInningScores(lastAction.inningScores)
       setActionHistory(remaining)
@@ -287,8 +271,7 @@ export default function ScoringInterface({
         _demoBatterName: batter?.name || 'Demo Batter',
         _demoBatterJersey: batter?.jersey,
       })
-      setBalls(0)
-      setStrikes(0)
+      setGameState((prev) => ({ ...prev, balls: 0, strikes: 0 }))
       setPitchCount(0)
       setNeedsNewAtBat(false)
       addActivity(`New at-bat: ${batter?.name || 'Demo Batter'}`)
@@ -330,8 +313,7 @@ export default function ScoringInterface({
       }
 
       setCurrentAtBat(data)
-      setBalls(0)
-      setStrikes(0)
+      setGameState((prev) => ({ ...prev, balls: 0, strikes: 0 }))
       setPitchCount(0)
       setNeedsNewAtBat(false)
       addActivity(`New at-bat: ${getCurrentBatterName()}`)
@@ -358,37 +340,123 @@ export default function ScoringInterface({
     }
   }, [needsNewAtBat, currentAtBat, showDemoPrompt, homeLineup.length, awayPlayers.length, demoMode, createNewAtBat])
 
+  // ===== INNING SCORES =====
+  // Line score stays in the UI. Runs are applied once, from the pre-play inning and side.
+  const ensureInningScore = useCallback((inning: number) => {
+    setInningScores((prev: InningScore[]) => {
+      if (prev.find(s => s.inning === inning)) return prev
+      return [...prev, { inning, homeRuns: 0, awayRuns: 0 }]
+    })
+  }, [])
+
+  const updateInningScore = useCallback((inning: number, runs: number, isHome: boolean) => {
+    setInningScores((prev: InningScore[]) => prev.map(score =>
+      score.inning === inning
+        ? { ...score, [isHome ? 'homeRuns' : 'awayRuns']: score[isHome ? 'homeRuns' : 'awayRuns'] + runs }
+        : score
+    ))
+  }, [])
+
+  // Persist and log a finished plate appearance. Does not touch runners, score, or outs.
+  const persistCompletedPa = useCallback(async (
+    result: PlayResult,
+    rbi: number,
+    next: GameState,
+    runs: number,
+    inningBefore: number,
+    topBefore: boolean,
+    hitType?: string,
+    gridX?: number,
+    gridY?: number,
+  ) => {
+    if (!currentAtBat) return
+    const batterName = demoMode ? currentAtBat._demoBatterName : getCurrentBatterName()
+
+    try {
+      saveSnapshot('at_bat', `${batterName} ${result}`, currentAtBat.id)
+
+      if (!demoMode && currentAtBat.id && !currentAtBat.id.startsWith('demo-')) {
+        const { error } = await supabase
+          .from('at_bats')
+          .update({
+            result,
+            rbi,
+            hit_type: hitType || null,
+            hit_grid_x: gridX ?? null,
+            hit_grid_y: gridY ?? null,
+            status: 'official',
+          })
+          .eq('id', currentAtBat.id)
+
+        if (error) {
+          console.error('Supabase at_bat update error:', error.message, error.code, error.details)
+        }
+      }
+
+      const newPlay = {
+        id: currentAtBat.id || `demo-${Date.now()}`,
+        inning: inningBefore,
+        is_home_team: !topBefore,
+        result,
+        rbi,
+        _demoBatterName: batterName,
+        batter: !topBefore ? { full_name: batterName } : null,
+        opponent_batter: topBefore ? { name: batterName } : null,
+      }
+      setRecentPlays((prev: any[]) => [newPlay, ...prev].slice(0, 50))
+
+      if (runs > 0) {
+        updateInningScore(inningBefore, runs, !topBefore)
+      }
+      if (next.inning !== inningBefore) {
+        ensureInningScore(next.inning)
+      }
+      if (next.outs === 0 && (next.isTopInning !== topBefore || next.inning !== inningBefore)) {
+        addActivity('3 outs - side retired')
+      }
+
+      if (!demoMode && session?.id) {
+        await supabase.from('base_states').insert({
+          session_id: session.id,
+          inning: next.inning,
+          is_top_inning: next.isTopInning,
+          outs: next.outs,
+          home_score: next.homeScore,
+          away_score: next.awayScore,
+        })
+      }
+
+      addActivity(`${batterName} ${result.replace(/_/g, ' ')}${rbi > 0 ? ` (${rbi} RBI)` : ''}`)
+      setCurrentAtBat(null)
+      setNeedsNewAtBat(true)
+    } catch (err) {
+      console.error('Error completing at-bat:', err)
+      setError('Failed to complete at-bat')
+    }
+  }, [currentAtBat, demoMode, getCurrentBatterName, saveSnapshot, supabase, session, updateInningScore, ensureInningScore, addActivity])
+
   // ===== RECORD PITCH =====
   const recordPitch = useCallback(async (type: string) => {
     if (!currentAtBat) return
     setLoading(true)
 
-    const description = type === 'ball' ? 'Ball' : 
+    const description = type === 'ball' ? 'Ball' :
                        type === 'strike_swinging' ? 'Strike (swinging)' :
                        type === 'strike_looking' ? 'Strike (called)' :
                        type === 'strike_foul' ? 'Foul ball' :
                        type === 'hit_by_pitch' ? 'Hit by pitch' : type
 
     try {
+      const pitch = mapUiPitch(type)
       let pitchDbId: string | undefined
 
       if (!demoMode) {
-        // Map pitch types to valid database result values
-        // Valid: ball, strike_called, strike_swinging, strike_foul, strike_foul_tip, 
-        //        in_play, hit_by_pitch, balk, wild_pitch, passed_ball, pickoff_attempt, pitchout
-        const dbResult = type === 'ball' ? 'ball' :
-                         type === 'strike_swinging' ? 'strike_swinging' :
-                         type === 'strike_looking' ? 'strike_called' :
-                         type === 'strike_foul' ? 'strike_foul' :
-                         type === 'hit_by_pitch' ? 'hit_by_pitch' : 'ball'
-        
-        // Validate required IDs before attempting database insert
         if (!session?.id) {
           console.warn('Skipping pitch insert - no session ID')
         } else if (!currentAtBat.id || currentAtBat.id.startsWith('demo-')) {
           console.warn('Skipping pitch insert - invalid at-bat ID:', currentAtBat.id)
         } else {
-          console.log('Inserting pitch:', { session_id: session.id, at_bat_id: currentAtBat.id, result: dbResult })
+          console.log('Inserting pitch:', { session_id: session.id, at_bat_id: currentAtBat.id, result: pitch })
           const { data, error } = await supabase
             .from('pitches')
             .insert({
@@ -396,12 +464,12 @@ export default function ScoringInterface({
               at_bat_id: currentAtBat.id,
               inning: gameState.inning,
               is_top_inning: gameState.isTopInning,
-              balls: balls,
-              strikes: strikes,
+              balls: gameState.balls,
+              strikes: gameState.strikes,
               outs: gameState.outs,
               pitch_number: pitchCount + 1,
               pitch_type: type,
-              result: dbResult,
+              result: pitch,
             })
             .select('id')
             .single()
@@ -418,25 +486,32 @@ export default function ScoringInterface({
       setPitchCount((prev: number) => prev + 1)
       addActivity(description)
 
-      // Handle pitch result
-      if (type === 'ball') {
-        if (balls >= 3) {
-          await completeAtBat('walk', 0)
-        } else {
-          setBalls((prev: number) => prev + 1)
+      const runner: Runner = {
+        id: `runner-${Date.now()}`,
+        name: getCurrentBatterName(),
+        isOpponent: gameState.isTopInning,
+      }
+      const outcome = applyPitch(gameState, pitch, runner)
+      const inningBefore = gameState.inning
+      const topBefore = gameState.isTopInning
+      setGameState(outcome.state)
+      if (outcome.completed) {
+        // applyPitch already ran applyPlay. Persisting must not call it again.
+        await persistCompletedPa(
+          outcome.completed,
+          outcome.rbi,
+          outcome.state,
+          outcome.runs,
+          inningBefore,
+          topBefore,
+        )
+      } else {
+        if (outcome.runs > 0) {
+          updateInningScore(inningBefore, outcome.runs, !topBefore)
         }
-      } else if (type === 'strike_swinging' || type === 'strike_looking') {
-        if (strikes >= 2) {
-          await completeAtBat(type === 'strike_looking' ? 'strikeout_looking' : 'strikeout_swinging', 0)
-        } else {
-          setStrikes((prev: number) => prev + 1)
+        if (outcome.state.inning !== inningBefore) {
+          ensureInningScore(outcome.state.inning)
         }
-      } else if (type === 'strike_foul') {
-        if (strikes < 2) {
-          setStrikes((prev: number) => prev + 1)
-        }
-      } else if (type === 'hit_by_pitch') {
-        await completeAtBat('hit_by_pitch', 0)
       }
     } catch (err: any) {
       console.error('Error recording pitch:', JSON.stringify(err, null, 2), err?.message, err?.code)
@@ -444,216 +519,49 @@ export default function ScoringInterface({
     } finally {
       setLoading(false)
     }
-  }, [currentAtBat, balls, strikes, pitchCount, demoMode, supabase, saveSnapshot, addActivity, session, gameState])
+  }, [currentAtBat, pitchCount, demoMode, supabase, saveSnapshot, addActivity, session, gameState, getCurrentBatterName, persistCompletedPa, updateInningScore, ensureInningScore])
 
   // ===== COMPLETE AT-BAT =====
-  const completeAtBat = useCallback(async (result: string, rbi: number, hitType?: string, gridX?: number, gridY?: number) => {
+  const completeAtBat = useCallback(async (
+    result: string,
+    _ignoredRbi: number,
+    hitType?: string,
+    gridX?: number,
+    gridY?: number,
+  ) => {
     if (!currentAtBat) return
     setLoading(true)
 
     const batterName = demoMode ? currentAtBat._demoBatterName : getCurrentBatterName()
 
     try {
-      if (!demoMode && currentAtBat.id && !currentAtBat.id.startsWith('demo-')) {
-        const { error } = await supabase
-          .from('at_bats')
-          .update({
-            result,
-            rbi,
-            hit_type: hitType || null,
-            hit_grid_x: gridX || null,
-            hit_grid_y: gridY || null,
-            status: 'official',
-          })
-          .eq('id', currentAtBat.id)
-        
-        if (error) {
-          console.error('Supabase at_bat update error:', error.message, error.code, error.details)
-        }
+      const runner: Runner = {
+        id: `runner-${Date.now()}`,
+        name: batterName,
+        isOpponent: gameState.isTopInning,
       }
-
-      saveSnapshot('at_bat', `${batterName} ${result}`, currentAtBat.id)
-
-      // Create play for log with proper batter name
-      const newPlay = {
-        id: currentAtBat.id || `demo-${Date.now()}`,
-        inning: gameState.inning,
-        is_home_team: !gameState.isTopInning,
-        result,
-        rbi,
-        _demoBatterName: batterName,
-        batter: !gameState.isTopInning ? { full_name: batterName } : null,
-        opponent_batter: gameState.isTopInning ? { name: batterName } : null,
-      }
-      setRecentPlays((prev: any[]) => [newPlay, ...prev].slice(0, 50))
-
-      const advancedRuns = runsOnPlay(result, gameState)
-      const scoredOnTheBases = advancedRuns > 0 || SCORED_ON_THE_BASES.includes(result)
-      if (rbi > 0 && !scoredOnTheBases) {
-        if (!gameState.isTopInning) {
-          setGameState((prev: GameState) => ({ ...prev, homeScore: prev.homeScore + rbi }))
-        } else {
-          setGameState((prev: GameState) => ({ ...prev, awayScore: prev.awayScore + rbi }))
-        }
-      }
-      const cellRuns = advancedRuns > 0 ? advancedRuns : rbi
-      if (cellRuns > 0) {
-        updateInningScore(gameState.inning, cellRuns, !gameState.isTopInning)
-      }
-
-      // Check for out
-      const isOut = ['out', 'strikeout_swinging', 'strikeout_looking', 'groundout', 'flyout', 'lineout', 'popout', 'double_play'].includes(result)
-      const outsFromPlay = result === 'double_play' ? 2 : (isOut ? 1 : 0)
-
-      if (outsFromPlay > 0) {
-        const newOuts = gameState.outs + outsFromPlay
-        if (newOuts >= 3) {
-          // Inning change
-          if (!gameState.isTopInning) {
-            // End of inning
-            setGameState((prev: GameState) => ({
-              ...prev,
-              inning: prev.inning + 1,
-              isTopInning: true,
-              outs: 0,
-              runnerFirst: null,
-              runnerSecond: null,
-              runnerThird: null,
-            }))
-            ensureInningScore(gameState.inning + 1)
-          } else {
-            // Switch to bottom
-            setGameState((prev: GameState) => ({
-              ...prev,
-              isTopInning: false,
-              outs: 0,
-              runnerFirst: null,
-              runnerSecond: null,
-              runnerThird: null,
-            }))
-          }
-          addActivity('3 outs - side retired')
-        } else {
-          setGameState((prev: GameState) => ({ ...prev, outs: newOuts }))
-        }
-      }
-
-      // Advance batter
-      if (isHomeBatting) {
-        const count = Math.max(homeLineup.length, 1)
-        setHomeBatterIndex((prev: number) => (prev + 1) % count)
-      } else {
-        const count = Math.max(awayPlayers.length, 1)
-        setAwayBatterIndex((prev: number) => (prev + 1) % count)
-      }
-
-
-      // Runner advancement for hits
-      if (SCORED_ON_THE_BASES.includes(result)) {
-        advanceRunners(result, batterName)
-      }
-
-      if (!demoMode && session?.id) {
-        let inning = gameState.inning
-        let isTop = gameState.isTopInning
-        let outs = gameState.outs
-        if (outsFromPlay > 0 && outs + outsFromPlay >= 3) {
-          if (isTop) isTop = false
-          else {
-            isTop = true
-            inning += 1
-          }
-          outs = 0
-        } else if (outsFromPlay > 0) {
-          outs += outsFromPlay
-        }
-        const added = advancedRuns > 0 ? advancedRuns : (scoredOnTheBases ? 0 : rbi)
-        await supabase.from('base_states').insert({
-          session_id: session.id,
-          inning,
-          is_top_inning: isTop,
-          outs,
-          home_score: gameState.homeScore + (!gameState.isTopInning ? added : 0),
-          away_score: gameState.awayScore + (gameState.isTopInning ? added : 0),
-        })
-      }
-
-      addActivity(`${batterName} ${result.replace(/_/g, ' ')}${rbi > 0 ? ` (${rbi} RBI)` : ''}`)
-      setCurrentAtBat(null)
-      setNeedsNewAtBat(true)
+      const inningBefore = gameState.inning
+      const topBefore = gameState.isTopInning
+      const outcome = applyPlay(gameState, result as PlayResult, runner)
+      setGameState(outcome.state)
+      await persistCompletedPa(
+        result as PlayResult,
+        outcome.rbi,
+        outcome.state,
+        outcome.runs,
+        inningBefore,
+        topBefore,
+        hitType,
+        gridX,
+        gridY,
+      )
     } catch (err) {
       console.error('Error completing at-bat:', err)
       setError('Failed to complete at-bat')
     } finally {
       setLoading(false)
     }
-  }, [currentAtBat, demoMode, gameState, isHomeBatting, getCurrentBatterName, saveSnapshot, addActivity, supabase, session])
-
-  // ===== RUNNER ADVANCEMENT =====
-  const advanceRunners = useCallback((result: string, batterName: string) => {
-    const newRunner: Runner = { id: `runner-${Date.now()}`, name: batterName, isOpponent: gameState.isTopInning }
-
-    setGameState((prev: GameState) => {
-      let newState = { ...prev }
-      let runsScored = 0
-
-      if (result === 'home_run') {
-        // Everyone scores
-        if (prev.runnerThird) runsScored++
-        if (prev.runnerSecond) runsScored++
-        if (prev.runnerFirst) runsScored++
-        runsScored++ // Batter scores
-        newState.runnerFirst = null
-        newState.runnerSecond = null
-        newState.runnerThird = null
-      } else if (result === 'triple') {
-        if (prev.runnerThird) runsScored++
-        if (prev.runnerSecond) runsScored++
-        if (prev.runnerFirst) runsScored++
-        newState.runnerFirst = null
-        newState.runnerSecond = null
-        newState.runnerThird = newRunner
-      } else if (result === 'double') {
-        if (prev.runnerThird) runsScored++
-        if (prev.runnerSecond) runsScored++
-        newState.runnerThird = prev.runnerFirst
-        newState.runnerFirst = null
-        newState.runnerSecond = newRunner
-      } else if (result === 'single' || result === 'walk' || result === 'hit_by_pitch') {
-        if (prev.runnerThird) runsScored++
-        newState.runnerThird = prev.runnerSecond
-        newState.runnerSecond = prev.runnerFirst
-        newState.runnerFirst = newRunner
-      }
-
-      // Update score from runner advancement
-      if (runsScored > 0) {
-        if (!prev.isTopInning) {
-          newState.homeScore = prev.homeScore + runsScored
-        } else {
-          newState.awayScore = prev.awayScore + runsScored
-        }
-      }
-
-      return newState
-    })
-  }, [gameState.isTopInning])
-
-  // ===== INNING SCORES =====
-  const ensureInningScore = (inning: number) => {
-    setInningScores((prev: InningScore[]) => {
-      if (prev.find(s => s.inning === inning)) return prev
-      return [...prev, { inning, homeRuns: 0, awayRuns: 0 }]
-    })
-  }
-
-  const updateInningScore = (inning: number, runs: number, isHome: boolean) => {
-    setInningScores((prev: InningScore[]) => prev.map(score => 
-      score.inning === inning 
-        ? { ...score, [isHome ? 'homeRuns' : 'awayRuns']: score[isHome ? 'homeRuns' : 'awayRuns'] + runs }
-        : score
-    ))
-  }
+  }, [currentAtBat, demoMode, gameState, getCurrentBatterName, persistCompletedPa])
 
   // ===== BALL IN PLAY HANDLERS =====
   const handleBallInPlayComplete = (hitType: string, outcome: string) => {
@@ -666,27 +574,16 @@ export default function ScoringInterface({
       setPendingPlay({ hitType, outcome })
       setShowFieldPicker(true)
     } else {
-      completeAtBat(outcome, 0, hitType)
+      const play = outcome === 'out' ? outResultForHit(hitType) : outcome
+      completeAtBat(play, 0, hitType)
     }
   }
 
   const handleFieldLocationSelect = (x: number, y: number) => {
     setShowFieldPicker(false)
     if (pendingPlay) {
-      // Calculate RBIs based on outcome and runners
-      let rbi = 0
-      if (['single', 'double', 'triple'].includes(pendingPlay.outcome)) {
-        if (gameState.runnerThird) rbi++
-        if (pendingPlay.outcome === 'double' && gameState.runnerSecond) rbi++
-        if (pendingPlay.outcome === 'triple') {
-          if (gameState.runnerSecond) rbi++
-          if (gameState.runnerFirst) rbi++
-        }
-      } else if (pendingPlay.outcome === 'home_run') {
-        rbi = 1 + (gameState.runnerFirst ? 1 : 0) + (gameState.runnerSecond ? 1 : 0) + (gameState.runnerThird ? 1 : 0)
-      }
-      
-      completeAtBat(pendingPlay.outcome, rbi, pendingPlay.hitType, x, y)
+      const play = pendingPlay.outcome === 'out' ? outResultForHit(pendingPlay.hitType) : pendingPlay.outcome
+      completeAtBat(play, 0, pendingPlay.hitType, x, y)
       setPendingPlay(null)
     }
   }
@@ -855,8 +752,8 @@ export default function ScoringInterface({
         runnerFirst={!!gameState.runnerFirst}
         runnerSecond={!!gameState.runnerSecond}
         runnerThird={!!gameState.runnerThird}
-        balls={balls}
-        strikes={strikes}
+        balls={gameState.balls}
+        strikes={gameState.strikes}
         outs={gameState.outs}
       />
 
@@ -872,7 +769,7 @@ export default function ScoringInterface({
           </div>
           <div className="text-right">
             <div className="text-2xl font-mono font-bold text-gray-800">
-              {balls}–{strikes}
+              {gameState.balls}–{gameState.strikes}
             </div>
             <div className="text-xs text-gray-400">{pitchCount} pitches</div>
           </div>
