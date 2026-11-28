@@ -72,3 +72,37 @@ export function accessFromSingleRole(role: SingleRole) {
     canCoach: role === 'admin' || role === 'coach',
   }
 }
+
+export function screenAccess(person: StackedPerson) {
+  const admin = person.clubRoles.includes('admin')
+  const clubCoach = person.clubRoles.includes('coach')
+  const coachedTeamIds = person.memberships
+    .filter((membership) => membership.roles.includes('coach'))
+    .map((membership) => membership.teamId)
+
+  const canScoreFixture = (teamId: string) =>
+    admin || clubCoach || coachedTeamIds.includes(teamId)
+
+  return {
+    canCreateFixtures: admin,
+    canEditFixtures: admin,
+    canOpenInvites: admin || clubCoach || coachedTeamIds.length > 0,
+    canInviteAnyJob: admin,
+    canAddActivity: admin || clubCoach,
+    coachedTeamIds,
+    canScoreFixture,
+    canSetLineup: canScoreFixture,
+  }
+}
+
+export function describeJobs(person: StackedPerson) {
+  const jobs: string[] = []
+  if (person.clubRoles.includes('admin')) jobs.push('Admin')
+  if (person.clubRoles.includes('coach')) jobs.push('Coach')
+  for (const membership of person.memberships) {
+    for (const role of membership.roles) {
+      jobs.push(`${role === 'coach' ? 'Coach' : 'Player'} · ${membership.teamName}`)
+    }
+  }
+  return jobs.join(', ')
+}

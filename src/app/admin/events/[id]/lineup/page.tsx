@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 import LineupEditor from './lineup-editor'
 
 export default async function LineupPage({ params }: { params: Promise<{ id: string }> }) {
@@ -10,15 +12,7 @@ export default async function LineupPage({ params }: { params: Promise<{ id: str
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
-  if (!profile || !['admin', 'coach'].includes(profile.role)) {
-    redirect('/schedule')
-  }
+  const person = await loadStackedPerson(supabase, user.id)
 
   // Get event with team info
   const { data: event } = await supabase
@@ -34,20 +28,7 @@ export default async function LineupPage({ params }: { params: Promise<{ id: str
 
   if (!event) notFound()
 
-  // Get the user's team memberships to verify they belong to this event's team
-  const { data: userTeamMembership } = await supabase
-    .from('team_members')
-    .select('team_id')
-    .eq('profile_id', user.id)
-    .eq('team_id', event.team_id)
-    .single()
-
-  // User must be a member of the event's team (or be a global admin)
-  const isGlobalAdmin = profile.role === 'admin'
-  const isTeamMember = !!userTeamMembership
-
-  if (!isGlobalAdmin && !isTeamMember) {
-    // User is a coach but not on this team - they can view but not edit
+  if (!screenAccess(person).canSetLineup(event.team_id)) {
     redirect(`/schedule/${id}`)
   }
 

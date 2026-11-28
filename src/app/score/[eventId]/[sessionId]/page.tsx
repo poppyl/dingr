@@ -1,5 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 import ScoringInterface from './scoring-interface'
 import { assignBattingOrders, opponentBattingOrder, type Batter } from '@/lib/batting-order'
 
@@ -32,6 +34,10 @@ export default async function ScoringSessionPage({
 
   // Normalize event - Supabase returns single relations as arrays sometimes
   const event = Array.isArray(session.event) ? session.event[0] : session.event
+  const person = await loadStackedPerson(supabase, user.id)
+  if (!event || !screenAccess(person).canScoreFixture(event.team_id)) {
+    redirect(`/schedule/${eventId}`)
+  }
   const opponentTeamId = event?.opponent_team_id
 
   // Fetch current base state (most recent)

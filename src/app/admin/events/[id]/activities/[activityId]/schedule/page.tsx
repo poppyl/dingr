@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 import ScheduleBuilder from './schedule-builder'
 
 export default async function ActivitySchedulePage({ 
@@ -15,14 +17,8 @@ export default async function ActivitySchedulePage({
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  // Role check - must be admin or coach
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
-  if (!['admin', 'coach'].includes(profile?.role || '')) {
+  const person = await loadStackedPerson(supabase, user.id)
+  if (!screenAccess(person).canAddActivity) {
     redirect('/schedule')
   }
 
