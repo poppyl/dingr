@@ -1,6 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
+import { FixtureActionLinks } from '@/components/role-actions'
 import GameSignupButtons from './game-signup-buttons'
 import ActivitySignup from './activity-signup'
 import { FixtureAttendance, showsFixtureChoices } from './fixture-attendance'
@@ -15,12 +18,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     redirect('/login')
   }
 
-  // Get user's profile
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, full_name')
-    .eq('id', user.id)
-    .single()
+  const person = await loadStackedPerson(supabase, user.id)
+  const access = screenAccess(person)
 
   // Get event details
   const { data: event, error } = await supabase
@@ -85,9 +84,11 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
   const eventLevelSignups = event.signups?.filter((s: any) => !s.activity_id) || []
 
-  const isAdmin = profile?.role === 'admin'
-  const isCoach = profile?.role === 'coach'
-  const canScore = isAdmin || isCoach
+  const team = Array.isArray(event.team) ? event.team[0] : event.team
+  const teamId = team?.id || ''
+  const canScore = event.type === 'game' && access.canScoreFixture(teamId)
+  const canEdit = access.canEditFixtures
+  const canAddActivity = access.canAddActivity
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -99,7 +100,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             </Link>
           </div>
           <div className="flex items-center gap-2">
-            {event.type === 'game' && canScore && (
+            {canScore && (
               <Link
                 href={`/score/${id}`}
                 className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700"
@@ -107,7 +108,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                 ⚾ Score Game
               </Link>
             )}
-            {isAdmin && (
+            {canEdit && (
               <Link
                 href={`/admin/events/${id}/edit`}
                 className="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200"
@@ -215,26 +216,11 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         </div>
 
         {/* Game actions - Lineup and Scoring */}
-        {event.type === 'game' && event.status !== 'cancelled' && (isAdmin || isCoach) && (
+        {canScore && event.status !== 'cancelled' && (
           <div className="bg-white rounded-xl p-6 border border-gray-200">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Game Day</h3>
             <div className="grid grid-cols-2 gap-3">
-              <Link
-                href={`/admin/events/${id}/lineup`}
-                className="p-4 bg-blue-50 rounded-xl border border-blue-200 hover:bg-blue-100 transition-colors text-center"
-              >
-                <div className="text-2xl mb-1">📋</div>
-                <div className="font-medium text-blue-900">Set Lineup</div>
-                <div className="text-xs text-blue-600">Batting order & positions</div>
-              </Link>
-              <Link
-                href={`/score/${id}`}
-                className="p-4 bg-green-50 rounded-xl border border-green-200 hover:bg-green-100 transition-colors text-center"
-              >
-                <div className="text-2xl mb-1">⚾</div>
-                <div className="font-medium text-green-900">Score Game</div>
-                <div className="text-xs text-green-600">Live scoring interface</div>
-              </Link>
+              <FixtureActionLinks person={person} eventId={id} teamId={teamId} isGame showEdit={false} />
             </div>
           </div>
         )}
@@ -305,7 +291,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         )}
 
         {/* Add activity button for coaches/admins */}
-        {event.type === 'training' && event.status !== 'cancelled' && (isAdmin || isCoach) && (
+        {event.type === 'training' && event.status !== 'cancelled' && canAddActivity && (
           <Link
             href={`/admin/events/${id}/activities/new`}
             className="block text-center py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-500 hover:border-gray-400 hover:text-gray-600 transition-colors"

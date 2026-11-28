@@ -1,5 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 
 export default async function ScoreGamePage({ 
   params 
@@ -21,6 +23,11 @@ export default async function ScoreGamePage({
     .single()
 
   if (!event) notFound()
+
+  const person = await loadStackedPerson(supabase, user.id)
+  if (!screenAccess(person).canScoreFixture(event.team_id)) {
+    redirect(`/schedule/${eventId}`)
+  }
 
   // Check for existing session
   const { data: existingSession } = await supabase

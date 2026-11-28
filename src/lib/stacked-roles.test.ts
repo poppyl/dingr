@@ -6,6 +6,7 @@ import {
   addTeamRole,
   copyStackedRoles,
   emptyPerson,
+  screenAccess,
 } from './stacked-roles'
 
 describe('stacked roles copy', () => {
@@ -81,14 +82,25 @@ describe('stacked roles copy', () => {
     ])
   })
 
-  it('still decides access from the single role', () => {
-    expect(accessFromSingleRole('admin')).toEqual({ canCreateFixtures: true, canCoach: true })
-    expect(accessFromSingleRole('coach')).toEqual({ canCreateFixtures: false, canCoach: true })
-    expect(accessFromSingleRole('player')).toEqual({ canCreateFixtures: false, canCoach: false })
-    const adminPage = readFileSync('src/app/admin/events/new/page.tsx', 'utf8')
-    const invitePage = readFileSync('src/app/admin/invites/page.tsx', 'utf8')
-    expect(adminPage).toContain("profile?.role !== 'admin'")
-    expect(invitePage).toContain("profile.role !== 'admin' && profile.role !== 'coach'")
+  it('copies a person onto the same actions the single role had', () => {
+    const admin = copyStackedRoles({
+      singleRole: 'admin',
+      memberships: [{ teamId: 'firsts', teamName: 'Firsts' }],
+    })
+    const coach = copyStackedRoles({
+      singleRole: 'coach',
+      memberships: [{ teamId: 'firsts', teamName: 'Firsts' }],
+    })
+    const player = copyStackedRoles({
+      singleRole: 'player',
+      memberships: [{ teamId: 'firsts', teamName: 'Firsts' }],
+    })
+    expect(screenAccess(admin).canCreateFixtures).toBe(accessFromSingleRole('admin').canCreateFixtures)
+    expect(screenAccess(admin).canScoreFixture('seconds')).toBe(accessFromSingleRole('admin').canCoach)
+    expect(screenAccess(coach).canCreateFixtures).toBe(false)
+    expect(screenAccess(coach).canScoreFixture('seconds')).toBe(accessFromSingleRole('coach').canCoach)
+    expect(screenAccess(player).canScoreFixture('firsts')).toBe(false)
+    expect(screenAccess(player).canOpenInvites).toBe(false)
   })
 
   it('leaves the single role column in place', () => {

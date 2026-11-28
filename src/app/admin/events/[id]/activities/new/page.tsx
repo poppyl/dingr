@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 import ActivityForm from './activity-form'
 
 export default async function NewActivityPage({ params }: { params: Promise<{ id: string }> }) {
@@ -13,14 +15,8 @@ export default async function NewActivityPage({ params }: { params: Promise<{ id
     redirect('/login')
   }
 
-  // Only admins and coaches can add activities
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
-  if (!profile || (profile.role !== 'admin' && profile.role !== 'coach')) {
+  const person = await loadStackedPerson(supabase, user.id)
+  if (!screenAccess(person).canAddActivity) {
     redirect('/schedule')
   }
 
@@ -36,11 +32,21 @@ export default async function NewActivityPage({ params }: { params: Promise<{ id
   }
 
   // Get team members who could lead activities
-  const { data: teamMembers } = await supabase
-    .from('profiles')
-    .select('id, full_name, role')
-    .in('role', ['admin', 'coach'])
-    .order('full_name')
+  const { data: clubLeaders } = await supabase
+    .from('profile_club_roles')
+    .select('role, profile:profiles(id, full_name)')
+  const leadersById = new Map<string, { id: string; full_name: string; role: string }>()
+  for (const row of clubLeaders ?? []) {
+    const leader = Array.isArray(row.profile) ? row.profile[0] : row.profile
+    if (!leader?.id) continue
+    const existing = leadersById.get(leader.id)
+    leadersById.set(leader.id, {
+      id: leader.id,
+      full_name: leader.full_name,
+      role: existing ? `${existing.role}, ${row.role}` : row.role,
+    })
+  }
+  const teamMembers = [...leadersById.values()]
 
   return (
     <div className="min-h-screen bg-gray-50">

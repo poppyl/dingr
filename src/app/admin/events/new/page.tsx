@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 
 export default async function NewEventPage() {
   const supabase = await createClient()
@@ -11,14 +13,8 @@ export default async function NewEventPage() {
     redirect('/login')
   }
 
-  // Only admins can create events
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
-  if (profile?.role !== 'admin') {
+  const person = await loadStackedPerson(supabase, user.id)
+  if (!screenAccess(person).canCreateFixtures) {
     redirect('/schedule')
   }
 

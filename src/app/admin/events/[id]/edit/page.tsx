@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 import EditEventForm from './edit-event-form'
 
 export default async function EditEventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -13,14 +15,8 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
     redirect('/login')
   }
 
-  // Only admins can edit events
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
-  if (profile?.role !== 'admin') {
+  const person = await loadStackedPerson(supabase, user.id)
+  if (!screenAccess(person).canEditFixtures) {
     redirect('/schedule')
   }
 

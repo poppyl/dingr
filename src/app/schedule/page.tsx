@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 
 export default async function SchedulePage() {
   const supabase = await createClient()
@@ -12,12 +14,8 @@ export default async function SchedulePage() {
     redirect('/login')
   }
 
-  // Get user's profile
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const person = await loadStackedPerson(supabase, user.id)
+  const canCreate = screenAccess(person).canCreateFixtures
 
   // Get user's teams
   const { data: memberships } = await supabase
@@ -62,7 +60,7 @@ export default async function SchedulePage() {
     }
   })
 
-  const isAdmin = profile?.role === 'admin'
+  const isAdmin = canCreate
 
   return (
     <div className="min-h-screen bg-gray-50">

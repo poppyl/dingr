@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { screenAccess } from '@/lib/stacked-roles'
 import InviteForm from './invite-form'
 import InviteList from './invite-list'
 
@@ -12,29 +14,34 @@ export default async function InvitesPage() {
     redirect('/login')
   }
 
-  // Get user's profile
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
-  // Only admins and coaches can access this page
-  if (!profile || (profile.role !== 'admin' && profile.role !== 'coach')) {
+  const person = await loadStackedPerson(supabase, user.id)
+  const access = screenAccess(person)
+  if (!access.canOpenInvites) {
     redirect('/dashboard')
   }
 
-  // Get all teams (for admins) or user's teams (for coaches)
-  let teams
-  if (profile.role === 'admin') {
+  let teams: { id: string; name: string }[] = []
+  if (access.canInviteAnyJob) {
     const { data } = await supabase.from('teams').select('id, name').order('name')
-    teams = data
+    teams = data || []
   } else {
-    const { data } = await supabase
-      .from('team_members')
-      .select('team:teams(id, name)')
-      .eq('profile_id', user.id)
-    teams = data?.map((m: any) => m.team)
+    const allowed = new Map<string, { id: string; name: string }>()
+    if (person.clubRoles.includes('coach')) {
+      const { data } = await supabase
+        .from('team_members')
+        .select('team:teams(id, name)')
+        .eq('profile_id', user.id)
+      for (const membership of data || []) {
+        const team = Array.isArray(membership.team) ? membership.team[0] : membership.team
+        if (team?.id) allowed.set(team.id, team)
+      }
+    }
+    for (const membership of person.memberships) {
+      if (membership.roles.includes('coach')) {
+        allowed.set(membership.teamId, { id: membership.teamId, name: membership.teamName })
+      }
+    }
+    teams = [...allowed.values()]
   }
 
   return (
@@ -56,7 +63,7 @@ export default async function InvitesPage() {
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Send New Invite</h2>
           <InviteForm 
             teams={teams || []} 
-            isAdmin={profile.role === 'admin'} 
+            isAdmin={access.canInviteAnyJob} 
             userId={user.id}
           />
         </div>
@@ -64,7 +71,7 @@ export default async function InvitesPage() {
         {/* Pending invites */}
         <div className="bg-white rounded-xl p-6 border border-gray-200">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Pending Invites</h2>
-          <InviteList isAdmin={profile.role === 'admin'} userId={user.id} />
+          <InviteList isAdmin={access.canInviteAnyJob} userId={user.id} />
         </div>
       </main>
     </div>

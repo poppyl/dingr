@@ -2,6 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
+import { loadStackedPerson } from '@/lib/load-stacked-person'
+import { describeJobs } from '@/lib/stacked-roles'
+import { DashboardActions } from '@/components/role-actions'
 import LogoutButton from './logout-button'
 
 export default async function DashboardPage() {
@@ -16,9 +19,11 @@ export default async function DashboardPage() {
   // Get user's profile
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, email, role')
+    .select('full_name, email')
     .eq('id', user.id)
     .single()
+
+  const person = await loadStackedPerson(supabase, user.id)
 
   // Get user's team memberships
   const { data: memberships } = await supabase
@@ -28,9 +33,6 @@ export default async function DashboardPage() {
       team:teams(name)
     `)
     .eq('profile_id', user.id)
-
-  const isAdmin = profile?.role === 'admin'
-  const isCoach = profile?.role === 'coach'
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -56,14 +58,7 @@ export default async function DashboardPage() {
           <h1 className="text-2xl font-bold text-gray-900">
             Welcome, {profile?.full_name || 'Player'}
           </h1>
-          <p className="text-gray-500 mt-1">
-            {profile?.role && (
-              <span className="capitalize">{profile.role}</span>
-            )}
-            {memberships && memberships.length > 0 && (
-              <span> · {memberships.map((m: any) => m.team?.name).join(', ')}</span>
-            )}
-          </p>
+          <p className="text-gray-500 mt-1">{describeJobs(person)}</p>
         </div>
 
         {/* Quick actions */}
@@ -85,28 +80,7 @@ export default async function DashboardPage() {
             <h2 className="font-semibold text-gray-900">My Availability</h2>
             <p className="text-sm text-gray-500 mt-1">Set your blackout dates</p>
           </Link>
-
-          {(isAdmin || isCoach) && (
-            <Link
-              href="/admin/invites"
-              className="bg-white rounded-xl p-6 border border-gray-200 hover:border-blue-300 hover:shadow-sm transition-all"
-            >
-              <div className="text-2xl mb-2">✉️</div>
-              <h2 className="font-semibold text-gray-900">Invitations</h2>
-              <p className="text-sm text-gray-500 mt-1">Invite new members</p>
-            </Link>
-          )}
-
-          {isAdmin && (
-            <Link
-              href="/admin/events/new"
-              className="bg-white rounded-xl p-6 border border-gray-200 hover:border-blue-300 hover:shadow-sm transition-all"
-            >
-              <div className="text-2xl mb-2">➕</div>
-              <h2 className="font-semibold text-gray-900">Create Event</h2>
-              <p className="text-sm text-gray-500 mt-1">Add games or training sessions</p>
-            </Link>
-          )}
+          <DashboardActions person={person} />
         </div>
 
         {/* Team memberships */}
