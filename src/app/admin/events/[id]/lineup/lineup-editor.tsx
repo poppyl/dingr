@@ -101,14 +101,12 @@ export default function LineupEditor({
     await supabase.from('game_lineups').delete().eq('event_id', eventId)
 
     // Insert new lineup for our team
-    const ourLineupData = ourLineup
-      .map((playerId, idx) => playerId ? {
-        event_id: eventId,
-        profile_id: playerId,
-        batting_order: idx + 1,
-        fielding_position: ourPositions[idx]
-      } : null)
-      .filter(Boolean)
+    const ourLineupData = ourLineup.flatMap((playerId, idx) => playerId ? [{
+      event_id: eventId,
+      profile_id: playerId,
+      batting_order: idx + 1,
+      fielding_position: ourPositions[idx],
+    }] : [])
 
     if (ourLineupData.length > 0) {
       await supabase.from('game_lineups').insert(ourLineupData)
