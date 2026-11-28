@@ -83,7 +83,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     .eq('date', eventDateStr)
     .single()
 
-  // Separate signups by status (only event-level signups, not activity signups)
   const eventLevelSignups = event.signups?.filter((s: any) => !s.activity_id) || []
 
   const isAdmin = profile?.role === 'admin'
@@ -201,7 +200,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             <p className="mt-4 text-gray-600">{event.description}</p>
           )}
 
-          {/* Signup buttons for games */}
           {showsFixtureChoices(event) && (
             <div className="mt-6 pt-6 border-t border-gray-200">
               <GameSignupButtons 
