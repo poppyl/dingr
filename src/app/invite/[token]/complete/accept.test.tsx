@@ -28,6 +28,21 @@ function reset(invite: Row, failMembership = false, failRole = false, failAccept
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
     auth: { getUser: async () => ({ data: { user: { id: 'user-1', email: db.userEmail } } }) },
+    async rpc(name: string) {
+      if (name !== 'accept_invite') return { data: null, error: { message: 'unknown' } }
+      const invite = db.tables.invites[0]
+      if (db.failMembership) return { data: null, error: { message: 'Failed to add you to the team. Please contact an admin.' } }
+      if (db.failRole) return { data: null, error: { message: 'Failed to add the job. Please contact an admin.' } }
+      if (db.failAccepted) return { data: null, error: { message: 'Failed to mark the invite as used. Please contact an admin.' } }
+      if (invite.role === 'coach' && !invite.team_id) {
+        db.tables.profile_club_roles.push({ profile_id: 'user-1', role: 'coach' })
+      } else if (invite.team_id) {
+        db.tables.team_members.push({ team_id: invite.team_id, profile_id: 'user-1' })
+        db.tables.team_roles.push({ profile_id: 'user-1', team_id: invite.team_id, role: invite.role })
+      }
+      invite.status = 'accepted'
+      return { data: null, error: null }
+    },
     from(table: string) {
       const filters: [string, unknown][] = []
       let op = ''
@@ -160,7 +175,7 @@ describe('accepting an invite on the screen', () => {
     }, false, false, true)
     render(<CompleteInvitePage />)
     expect(await screen.findByText(/failed to mark the invite as used/i)).toBeTruthy()
-    expect(db.tables.profile_club_roles.some((row) => row.profile_id === 'user-1' && row.role === 'coach')).toBe(true)
+    expect(db.tables.profile_club_roles).toEqual([])
     expect(db.tables.invites[0].status).toBe('pending')
   })
 })
