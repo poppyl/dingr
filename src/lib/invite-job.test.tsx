@@ -181,7 +181,15 @@ describe('accepting an invite adds the job', () => {
       message: 'This invite link is invalid or has expired.',
     })
     expect(prepareAccept(false, 'pending')).toEqual({ action: 'sign-in' })
-    expect(prepareAccept(true, 'pending')).toEqual({ action: 'add' })
+    expect(prepareAccept(true, 'pending', 'Ada@Club.test', 'ada@club.test')).toEqual({ action: 'add' })
+    expect(prepareAccept(true, 'pending', 'other@club.test', 'ada@club.test')).toEqual({
+      action: 'stop',
+      message: 'This invite was sent to a different email.',
+    })
+    expect(prepareAccept(true, 'pending')).toEqual({
+      action: 'stop',
+      message: 'This invite was sent to a different email.',
+    })
     const page = readFileSync(path.join(process.cwd(), 'src/app/invite/[token]/complete/page.tsx'), 'utf8')
     expect(page).not.toContain(".from('profiles')")
     expect(page).not.toContain('profiles.role')

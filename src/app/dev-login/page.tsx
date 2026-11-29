@@ -11,6 +11,11 @@ export default function DevLoginPage() {
 
   useEffect(() => {
     async function autoLogin() {
+      if (process.env.NODE_ENV !== 'development') {
+        router.replace('/login')
+        return
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
         email: 'app@test.com',
         password: 'Testing!'

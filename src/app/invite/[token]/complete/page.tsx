@@ -33,7 +33,12 @@ export default function CompleteInvitePage() {
         .eq('token', token)
         .single()
 
-      const decision = prepareAccept(true, inviteError || !invite ? null : invite.status)
+      const decision = prepareAccept(
+        true,
+        inviteError || !invite ? null : invite.status,
+        user.email,
+        invite?.email,
+      )
       if (decision.action === 'sign-in') {
         router.replace(`/invite/${token}`)
         return
@@ -92,11 +97,16 @@ export default function CompleteInvitePage() {
         }
       }
 
-      // Mark invite as accepted
-      await supabase
+      const { error: acceptedError } = await supabase
         .from('invites')
         .update({ status: 'accepted' })
         .eq('id', invite.id)
+
+      if (acceptedError) {
+        setError('Failed to mark the invite as used. Please contact an admin.')
+        setStatus('error')
+        return
+      }
 
       setFinishedJob(jobWords(job))
       setStatus('success')

@@ -8,11 +8,15 @@ const db = {
   tables: {} as Record<string, Row[]>,
   failMembership: false,
   failRole: false,
+  failAccepted: false,
+  userEmail: 'ada@club.test',
 }
 
-function reset(invite: Row, failMembership = false, failRole = false) {
+function reset(invite: Row, failMembership = false, failRole = false, failAccepted = false) {
   db.failMembership = failMembership
   db.failRole = failRole
+  db.failAccepted = failAccepted
+  db.userEmail = 'ada@club.test'
   db.tables = {
     invites: [invite],
     profile_club_roles: [],
@@ -23,7 +27,7 @@ function reset(invite: Row, failMembership = false, failRole = false) {
 
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
-    auth: { getUser: async () => ({ data: { user: { id: 'user-1' } } }) },
+    auth: { getUser: async () => ({ data: { user: { id: 'user-1', email: db.userEmail } } }) },
     from(table: string) {
       const filters: [string, unknown][] = []
       let op = ''
@@ -58,6 +62,7 @@ vi.mock('@/lib/supabase/client', () => ({
           return { data: null, error: null }
         }
         if (op === 'update' && row) {
+          if (db.failAccepted) return { data: null, error: { message: 'status failed' } }
           for (const existing of rows) if (matches(existing)) Object.assign(existing, row)
         }
         return { data: null, error: null }
@@ -123,6 +128,39 @@ describe('accepting an invite on the screen', () => {
     expect(await screen.findByText(/failed to add the job/i)).toBeTruthy()
     await waitFor(() => expect(db.tables.team_members).toEqual([]))
     expect(db.tables.team_roles).toEqual([])
+    expect(db.tables.invites[0].status).toBe('pending')
+  })
+
+  it('adds no role when the signed-in email does not match the invite', async () => {
+    reset({
+      id: 'inv-1',
+      token: 'tok-1',
+      email: 'ada@club.test',
+      role: 'coach',
+      team_id: null,
+      status: 'pending',
+      team: null,
+    })
+    db.userEmail = 'other@club.test'
+    render(<CompleteInvitePage />)
+    expect(await screen.findByText(/sent to a different email/i)).toBeTruthy()
+    expect(db.tables.profile_club_roles).toEqual([])
+    expect(db.tables.invites[0].status).toBe('pending')
+  })
+
+  it('does not show success when marking the invite used fails', async () => {
+    reset({
+      id: 'inv-1',
+      token: 'tok-1',
+      email: 'ada@club.test',
+      role: 'coach',
+      team_id: null,
+      status: 'pending',
+      team: null,
+    }, false, false, true)
+    render(<CompleteInvitePage />)
+    expect(await screen.findByText(/failed to mark the invite as used/i)).toBeTruthy()
+    expect(db.tables.profile_club_roles.some((row) => row.profile_id === 'user-1' && row.role === 'coach')).toBe(true)
     expect(db.tables.invites[0].status).toBe('pending')
   })
 })
