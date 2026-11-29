@@ -92,7 +92,6 @@ export default async function ScoringSessionPage({
     .limit(1)
     .single()
 
-  // Fetch recent plays for the log
   const { data: recentPlays } = await supabase
     .from('at_bats')
     .select(`
@@ -104,6 +103,17 @@ export default async function ScoringSessionPage({
     .neq('result', 'in_progress')
     .order('created_at', { ascending: false })
     .limit(10)
+
+  const halfInning = currentState?.inning ?? 1
+  const halfIsHome = !(currentState?.is_top_inning ?? true)
+  const { data: halfDone } = await supabase
+    .from('at_bats')
+    .select('id')
+    .eq('session_id', sessionId)
+    .eq('inning', halfInning)
+    .eq('is_home_team', halfIsHome)
+    .neq('result', 'in_progress')
+  const completedPaThisHalf = halfDone?.length ?? 0
 
   // Normalize session.event for the component
   const normalizedSession = {
@@ -138,6 +148,7 @@ export default async function ScoringSessionPage({
       currentAtBat={currentAtBat}
       recentPlays={recentPlays || []}
       userId={user.id}
+      completedPaThisHalf={completedPaThisHalf}
     />
   )
 }

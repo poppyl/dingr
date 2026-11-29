@@ -7,6 +7,7 @@ import { FixtureActionLinks } from '@/components/role-actions'
 import GameSignupButtons from './game-signup-buttons'
 import ActivitySignup from './activity-signup'
 import { FixtureAttendance, showsFixtureChoices } from './fixture-attendance'
+import { londonYmd } from '@/lib/local-date'
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -69,7 +70,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   }
 
   const startDate = new Date(event.start_time)
-  const eventDateStr = startDate.toISOString().split('T')[0]
+  const eventDateStr = londonYmd(event.start_time)
 
   // Get user's signup status for this event (event-level signup, not activity)
   const userSignup = event.signups?.find((s: any) => s.profile?.id === user.id && !s.activity_id)
@@ -234,10 +235,12 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               <div className="space-y-4">
                 {event.activities.map((activity: any) => {
                   const activitySignups = activity.signups || []
-                  const confirmedActivitySignups = activitySignups.filter((s: any) => s.status === 'confirmed')
+                  const takenActivitySignups = activitySignups.filter((s: any) =>
+                    s.status === 'confirmed' || s.status === 'requested' || s.status === 'assigned'
+                  )
                   const waitlistSignups = activitySignups.filter((s: any) => s.status === 'waitlisted')
                   const userActivitySignup = activitySignups.find((s: any) => s.profile?.id === user.id)
-                  const spotsLeft = activity.max_signups ? activity.max_signups - confirmedActivitySignups.length : null
+                  const spotsLeft = activity.max_signups ? activity.max_signups - takenActivitySignups.length : null
 
                   return (
                     <div key={activity.id} className="p-4 bg-gray-50 rounded-lg">
@@ -251,7 +254,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                             <p className="text-sm text-gray-600 mt-1">{activity.description}</p>
                           )}
                           <div className="text-sm text-gray-500 mt-2">
-                            {confirmedActivitySignups.length} signed up
+                            {takenActivitySignups.length} signed up
                             {activity.max_signups && ` · ${spotsLeft} spots left`}
                             {waitlistSignups.length > 0 && ` · ${waitlistSignups.length} on waitlist`}
                           </div>
@@ -266,11 +269,11 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                       </div>
 
                       {/* Show signed up users */}
-                      {confirmedActivitySignups.length > 0 && (
+                      {takenActivitySignups.length > 0 && (
                         <div className="mt-3 pt-3 border-t border-gray-200">
                           <p className="text-xs text-gray-500 mb-1">Signed up:</p>
                           <div className="flex flex-wrap gap-1">
-                            {confirmedActivitySignups
+                            {takenActivitySignups
                               .sort((a: any, b: any) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
                               .map((signup: any, index: number) => (
                                 <span key={signup.id} className="text-xs bg-white px-2 py-1 rounded border">

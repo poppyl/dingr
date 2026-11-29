@@ -154,4 +154,15 @@ describe('applyPlay hits and outs', () => {
       applyPlay(emptyGameState(), 'bunt' as 'single', batter),
     ).toThrow()
   })
+
+  it('wraps an eight-batter side after eight PAs, not a ghost ninth', () => {
+    let state = emptyGameState()
+    for (let i = 0; i < 8; i++) {
+      state = applyPlay(state, 'walk', batter, { home: 9, away: 8 }).state
+    }
+    expect(state.awayBatterIndex).toBe(0)
+    expect(state.isTopInning).toBe(true)
+    const ninth = applyPlay(emptyGameState(), 'walk', batter)
+    expect(ninth.state.awayBatterIndex).toBe(1)
+  })
 })

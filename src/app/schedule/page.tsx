@@ -15,9 +15,10 @@ export default async function SchedulePage() {
   }
 
   const person = await loadStackedPerson(supabase, user.id)
-  const canCreate = screenAccess(person).canCreateFixtures
+  const access = screenAccess(person)
+  const canCreate = access.canCreateFixtures
+  const seeAllFixtures = canCreate || person.clubRoles.includes('coach')
 
-  // Get user's teams
   const { data: memberships } = await supabase
     .from('team_members')
     .select('team_id')
@@ -25,8 +26,7 @@ export default async function SchedulePage() {
 
   const teamIds = memberships?.map(m => m.team_id) || []
 
-  // Get upcoming events
-  const { data: events } = await supabase
+  let eventsQuery = supabase
     .from('events')
     .select(`
       id,
@@ -47,9 +47,18 @@ export default async function SchedulePage() {
         profile_id
       )
     `)
-    .or(`visibility.eq.all,and(visibility.eq.team,team_id.in.(${teamIds.join(',')}))`)
     .gte('start_time', new Date().toISOString())
     .order('start_time', { ascending: true })
+
+  if (!seeAllFixtures) {
+    if (teamIds.length === 0) {
+      eventsQuery = eventsQuery.eq('visibility', 'all')
+    } else {
+      eventsQuery = eventsQuery.or(`visibility.eq.all,and(visibility.eq.team,team_id.in.(${teamIds.join(',')}))`)
+    }
+  }
+
+  const { data: events } = await eventsQuery
 
   // Get user's signups for these events
   const userSignups = new Map()
@@ -116,6 +125,9 @@ export default async function SchedulePage() {
               const confirmedCount = event.signups?.filter((s: any) => s.status === 'confirmed').length || 0
               const maybeCount = event.signups?.filter((s: any) => s.status === 'interested').length || 0
               const declinedCount = event.signups?.filter((s: any) => s.status === 'declined').length || 0
+              const trainingTaken = event.signups?.filter((s: any) =>
+                s.status === 'requested' || s.status === 'assigned' || s.status === 'confirmed'
+              ).length || 0
 
               return (
                 <Link
@@ -186,8 +198,9 @@ export default async function SchedulePage() {
                         </div>
 
                         <div className="text-sm text-gray-500 mt-2">
-                          {confirmedCount} in · {maybeCount} maybe
-                          {declinedCount > 0 && ` · ${declinedCount} out`}
+                          {event.type === 'training'
+                            ? `${trainingTaken} signed up`
+                            : `${confirmedCount} in · ${maybeCount} maybe${declinedCount > 0 ? ` · ${declinedCount} out` : ''}`}
                         </div>
                       </div>
                     </div>

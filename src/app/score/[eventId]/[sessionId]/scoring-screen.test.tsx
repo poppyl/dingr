@@ -443,4 +443,64 @@ describe('home team bats in the bottom', () => {
     expect(sideScore('Glasgow')).toBe('0')
     expect(screen.getAllByText(/Bot 1/).length).toBeGreaterThan(0)
   }, 30000)
+
+  it('keeps a 2-1 count and a runner after remount', async () => {
+    const orders = assignBattingOrders({ isHome: true, ours, theirs })
+    const props = {
+      session: sessionFor(true),
+      currentState: saved({ runner_first_opponent_id: 'opp-1' }),
+      homeOrder: orders.home,
+      awayOrder: orders.away,
+      currentAtBat: {
+        id: 'open-count',
+        result: 'in_progress',
+        is_home_team: false,
+        pitches: [{ result: 'ball' }, { result: 'strike_called' }, { result: 'ball' }],
+      },
+      recentPlays: [] as never[],
+      userId: 'user-1',
+      completedPaThisHalf: 0,
+    }
+    const { unmount } = render(<ScoringInterface {...props} />)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    expect(document.querySelectorAll('.bg-green-500')).toHaveLength(2)
+    expect(document.querySelectorAll('.bg-yellow-400')).toHaveLength(1)
+    const firstBase = document.querySelector('svg path:nth-of-type(3)')
+    expect(firstBase?.getAttribute('fill')).toBe('#F5B335')
+    unmount()
+    render(<ScoringInterface {...props} />)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    expect(document.querySelectorAll('.bg-green-500')).toHaveLength(2)
+    expect(document.querySelectorAll('.bg-yellow-400')).toHaveLength(1)
+    expect(document.querySelector('svg path:nth-of-type(3)')?.getAttribute('fill')).toBe('#F5B335')
+  })
+
+  it('keeps the open at-bat when saving it fails', async () => {
+    const memory = createMemoryDb()
+    const innerFrom = memory.from.bind(memory)
+    memory.from = (table: string) => {
+      const query = innerFrom(table)
+      if (table !== 'at_bats') return query
+      const originalUpdate = query.update.bind(query)
+      query.update = (patch) => {
+        originalUpdate(patch)
+        const originalThen = query.then.bind(query)
+        query.then = (resolve, reject) =>
+          Promise.resolve({ data: null, error: { message: 'fail', code: 'XX000' } }).then(resolve, reject)
+        return query
+      }
+      return query
+    }
+    db.current = memory
+    const user = userEvent.setup()
+    renderScore(true)
+    expect(await screen.findByText('Pat Guest')).toBeTruthy()
+    await enterScoring(user)
+    await calledStrike(user)
+    await calledStrike(user)
+    await calledStrike(user)
+    expect(await screen.findByText(/failed to complete at-bat/i)).toBeTruthy()
+    expect(screen.getByText('Pat Guest')).toBeTruthy()
+    expect(screen.queryByText('Kelly Guest')).toBeNull()
+  }, 30000)
 })
