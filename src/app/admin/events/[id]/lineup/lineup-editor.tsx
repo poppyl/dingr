@@ -67,14 +67,21 @@ export default function LineupEditor({
   }
 
   const ourInit = initLineup(initialOurLineup, true)
-  const opponentInit = initLineup(initialOpponentLineup, false)
 
   const [ourLineup, setOurLineup] = useState<(string | null)[]>(ourInit.lineup)
   const [ourPositions, setOurPositions] = useState<(string | null)[]>(ourInit.positions)
-  const [opponentLineup] = useState<(string | null)[]>(opponentInit.lineup)
-  const [opponentPositions] = useState<(string | null)[]>(opponentInit.positions)
-  const [opponentPlayers] = useState<Player[]>(initialOpponentPlayers)
+  const [opponentNames, setOpponentNames] = useState<string[]>(() => {
+    const names = Array(9).fill('') as string[]
+    initialOpponentLineup.forEach((entry) => {
+      const idx = entry.batting_order - 1
+      if (idx < 0 || idx > 8) return
+      names[idx] = initialOpponentPlayers.find((player) => player.id === entry.opponent_player_id)?.name || ''
+    })
+    return names
+  })
+  const [opponentPlayers, setOpponentPlayers] = useState<Player[]>(initialOpponentPlayers)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'ours' | 'theirs'>('ours')
 
   const handlePlayerSelect = (slotIndex: number, playerId: string | null) => {
@@ -96,11 +103,8 @@ export default function LineupEditor({
 
   const handleSave = async () => {
     setSaving(true)
+    setSaveError(null)
 
-    // Delete existing lineup for our team
-    await supabase.from('game_lineups').delete().eq('event_id', eventId)
-
-    // Insert new lineup for our team
     const ourLineupData = ourLineup.flatMap((playerId, idx) => playerId ? [{
       event_id: eventId,
       profile_id: playerId,
@@ -108,9 +112,104 @@ export default function LineupEditor({
       fielding_position: ourPositions[idx],
     }] : [])
 
-    if (ourLineupData.length > 0) {
-      await supabase.from('game_lineups').insert(ourLineupData)
+    const { data: existingOurs, error: loadError } = await supabase
+      .from('game_lineups')
+      .select('id, batting_order')
+      .eq('event_id', eventId)
+
+    if (loadError) {
+      setSaveError(loadError.message)
+      setSaving(false)
+      return
     }
+
+    const existingByOrder = new Map((existingOurs || []).map((row: { id: string; batting_order: number }) => [row.batting_order, row.id]))
+    const keptOrders = new Set(ourLineupData.map((row) => row.batting_order))
+
+    for (const row of ourLineupData) {
+      const id = existingByOrder.get(row.batting_order)
+      if (id) {
+        const { error } = await supabase.from('game_lineups').update({
+          profile_id: row.profile_id,
+          fielding_position: row.fielding_position,
+        }).eq('id', id)
+        if (error) {
+          setSaveError(error.message)
+          setSaving(false)
+          return
+        }
+      } else {
+        const { error } = await supabase.from('game_lineups').insert(row)
+        if (error) {
+          setSaveError(error.message)
+          setSaving(false)
+          return
+        }
+      }
+    }
+
+    const staleIds = (existingOurs || [])
+      .filter((row: { id: string; batting_order: number }) => !keptOrders.has(row.batting_order))
+      .map((row: { id: string }) => row.id)
+    if (staleIds.length > 0) {
+      for (const id of staleIds) {
+        const { error } = await supabase.from('game_lineups').delete().eq('id', id)
+        if (error) {
+          setSaveError(error.message)
+          setSaving(false)
+          return
+        }
+      }
+    }
+
+    const nextOpponentPlayers = [...opponentPlayers]
+    for (let idx = 0; idx < 9; idx++) {
+      const name = opponentNames[idx].trim()
+      if (!name) continue
+      let player = nextOpponentPlayers.find((row) => row.name === name)
+      if (!player) {
+        const { data, error } = await supabase
+          .from('opponent_players')
+          .insert({ opponent_team_id: opponentTeamId, name })
+          .select('id, name, jersey_number')
+          .single()
+        if (error || !data) {
+          setSaveError(error?.message || 'Failed to save opponent name')
+          setSaving(false)
+          return
+        }
+        player = { id: data.id as string, name: data.name as string, jerseyNumber: (data.jersey_number as number | null) ?? null }
+        nextOpponentPlayers.push(player)
+      }
+      const { data: existingOpp } = await supabase
+        .from('opponent_lineups')
+        .select('id')
+        .eq('event_id', eventId)
+        .eq('batting_order', idx + 1)
+        .maybeSingle()
+      if (existingOpp?.id) {
+        const { error } = await supabase.from('opponent_lineups').update({
+          opponent_player_id: player.id,
+        }).eq('id', existingOpp.id)
+        if (error) {
+          setSaveError(error.message)
+          setSaving(false)
+          return
+        }
+      } else {
+        const { error } = await supabase.from('opponent_lineups').insert({
+          event_id: eventId,
+          opponent_player_id: player.id,
+          batting_order: idx + 1,
+        })
+        if (error) {
+          setSaveError(error.message)
+          setSaving(false)
+          return
+        }
+      }
+    }
+    setOpponentPlayers(nextOpponentPlayers)
 
     setSaving(false)
     router.push(`/schedule/${eventId}`)
@@ -161,47 +260,27 @@ export default function LineupEditor({
     )
   }
 
-  const renderOpponentLineupReadOnly = () => {
-    const hasAnyLineup = opponentLineup.some(p => p !== null)
-    
-    if (!hasAnyLineup) {
-      return (
-        <div className="text-center py-8 text-gray-500">
-          <p>No lineup set yet</p>
-          <p className="text-sm mt-1">The opponent&apos;s lineup will appear here once they set it.</p>
-        </div>
-      )
-    }
-
+  const renderOpponentNameFields = () => {
     return (
       <div className="space-y-3">
-        {Array.from({ length: 9 }, (_, idx) => {
-          const playerId = opponentLineup[idx]
-          const player = playerId ? opponentPlayers.find(p => p.id === playerId) : null
-          const position = opponentPositions[idx]
-
-          return (
-            <div key={idx} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-              <div className="w-8 h-8 flex items-center justify-center bg-gray-200 rounded-full text-sm font-bold text-gray-600">
-                {idx + 1}
-              </div>
-              
-              <div className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-600">
-                {player ? (
-                  <span>
-                    {player.jerseyNumber ? `#${player.jerseyNumber} ` : ''}{player.name}
-                  </span>
-                ) : (
-                  <span className="text-gray-400">—</span>
-                )}
-              </div>
-
-              <div className="w-20 px-2 py-2 bg-white border border-gray-200 rounded-lg text-sm text-center text-gray-600">
-                {position || '—'}
-              </div>
+        {Array.from({ length: 9 }, (_, idx) => (
+          <div key={idx} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+            <div className="w-8 h-8 flex items-center justify-center bg-gray-200 rounded-full text-sm font-bold text-gray-600">
+              {idx + 1}
             </div>
-          )
-        })}
+            <input
+              aria-label={`Opponent batter ${idx + 1}`}
+              value={opponentNames[idx]}
+              onChange={(e) => {
+                const next = [...opponentNames]
+                next[idx] = e.target.value
+                setOpponentNames(next)
+              }}
+              className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
+              placeholder="Opponent name"
+            />
+          </div>
+        ))}
       </div>
     )
   }
@@ -241,12 +320,7 @@ export default function LineupEditor({
         {activeTab === 'ours' ? (
           renderOurLineupSlots()
         ) : (
-          <>
-            <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-lg text-sm text-orange-700">
-              View only — you cannot edit the opponent&apos;s lineup
-            </div>
-            {renderOpponentLineupReadOnly()}
-          </>
+          renderOpponentNameFields()
         )}
       </div>
 
@@ -257,7 +331,7 @@ export default function LineupEditor({
           <span>
             {isHomeGame 
               ? `${ourLineup.filter(Boolean).length}/9 set`
-              : `${opponentLineup.filter(Boolean).length}/9 set`
+              : `${opponentNames.filter((name) => name.trim()).length}/9 set`
             }
           </span>
         </div>
@@ -265,14 +339,17 @@ export default function LineupEditor({
           <span>{awayTeamName} (Away):</span>
           <span>
             {isHomeGame 
-              ? `${opponentLineup.filter(Boolean).length}/9 set`
+              ? `${opponentNames.filter((name) => name.trim()).length}/9 set`
               : `${ourLineup.filter(Boolean).length}/9 set`
             }
           </span>
         </div>
       </div>
 
-      {/* Save button - only saves our lineup */}
+      {saveError && (
+        <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm border border-red-200">{saveError}</div>
+      )}
+
       <button
         onClick={handleSave}
         disabled={saving}
