@@ -7,7 +7,6 @@ import DiamondDisplay from './diamond-display'
 import PlayByPlayLog from './play-by-play-log'
 import BallInPlayMenu from './ball-in-play-menu'
 import FieldLocationPicker from './field-location-picker'
-import RunnerAdvancementModal from './runner-advancement-modal'
 import type { BaseState } from '@/types/scoring'
 import type { Batter } from '@/lib/batting-order'
 import {
@@ -185,7 +184,6 @@ export default function ScoringInterface({
   // ===== UI STATE =====
   const [showBallInPlay, setShowBallInPlay] = useState(false)
   const [showFieldPicker, setShowFieldPicker] = useState(false)
-  const [showRunnerModal, setShowRunnerModal] = useState(false)
   const [pendingPlay, setPendingPlay] = useState<{hitType: string, outcome: string} | null>(null)
   const [recentPlays, setRecentPlays] = useState<any[]>(initialPlays || [])
   const [loading, setLoading] = useState(false)
@@ -194,7 +192,6 @@ export default function ScoringInterface({
   const [actionHistory, setActionHistory] = useState<ActionSnapshot[]>([])
   const [activityFeed, setActivityFeed] = useState<string[]>([])
   const [isOnline, setIsOnline] = useState(true)
-  const [offlineQueue, setOfflineQueue] = useState<any[]>([])
   const [scoringMode, setScoringMode] = useState(false)
   const atBatEpoch = useRef(0)
   
@@ -644,17 +641,6 @@ export default function ScoringInterface({
       completeAtBat(play, 0, pendingPlay.hitType, x, y)
       setPendingPlay(null)
     }
-  }
-
-  // ===== QUICK RESULTS =====
-  const quickWalk = () => {
-    addActivity('Walk')
-    completeAtBat('walk', 0)
-  }
-
-  const quickStrikeout = () => {
-    addActivity('Strikeout')
-    completeAtBat('strikeout_swinging', 0)
   }
 
   // ===== DEMO MODE PROMPT =====
