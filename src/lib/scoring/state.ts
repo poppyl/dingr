@@ -46,11 +46,17 @@ function forceWalk(state: GameState, batter: Runner): { bases: Pick<GameState, '
   return { bases: { runnerFirst: batter, runnerSecond: r1, runnerThird: r2 }, runs: 1 }
 }
 
-function advanceSlot(state: GameState): GameState {
+export type OrderLengths = { home: number; away: number }
+
+function wrapLen(length: number) {
+  return length > 0 ? length : 1
+}
+
+function advanceSlot(state: GameState, lengths: OrderLengths = { home: 9, away: 9 }): GameState {
   if (state.isTopInning) {
-    return { ...state, awayBatterIndex: (state.awayBatterIndex + 1) % 9 }
+    return { ...state, awayBatterIndex: (state.awayBatterIndex + 1) % wrapLen(lengths.away) }
   }
-  return { ...state, homeBatterIndex: (state.homeBatterIndex + 1) % 9 }
+  return { ...state, homeBatterIndex: (state.homeBatterIndex + 1) % wrapLen(lengths.home) }
 }
 
 function endHalfIfNeeded(state: GameState, playOuts: number): GameState {
@@ -73,6 +79,7 @@ export function applyPlay(
   state: GameState,
   result: PlayResult,
   batter: Runner,
+  lengths: OrderLengths = { home: 9, away: 9 },
 ): ApplyPlayResult {
   let bases = {
     runnerFirst: state.runnerFirst,
@@ -169,7 +176,7 @@ export function applyPlay(
     strikes: 0,
   }
   next = endHalfIfNeeded(next, outsFrom(result))
-  const slotted = advanceSlot({ ...next, isTopInning: state.isTopInning })
+  const slotted = advanceSlot({ ...next, isTopInning: state.isTopInning }, lengths)
   next = {
     ...next,
     homeBatterIndex: slotted.homeBatterIndex,
@@ -182,9 +189,10 @@ export function applyPitch(
   state: GameState,
   pitch: EnginePitch,
   batter: Runner,
+  lengths: OrderLengths = { home: 9, away: 9 },
 ): ApplyPitchResult {
   const complete = (result: PlayResult): ApplyPitchResult => {
-    const play = applyPlay(state, result, batter)
+    const play = applyPlay(state, result, batter, lengths)
     return { state: play.state, completed: result, runs: play.runs, rbi: play.rbi }
   }
 

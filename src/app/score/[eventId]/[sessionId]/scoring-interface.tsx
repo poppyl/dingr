@@ -159,7 +159,8 @@ export default function ScoringInterface({
   const isTopInning = initialAtBat?.result === 'in_progress' && typeof initialAtBat.is_home_team === 'boolean'
     ? !initialAtBat.is_home_team
     : (currentState?.is_top_inning ?? true)
-  const slot = completedPaThisHalf % 9
+  const battingLen = isTopInning ? awayOrder.length : homeOrder.length
+  const slot = battingLen > 0 ? completedPaThisHalf % battingLen : 0
 
   // ===== GAME STATE =====
   const [gameState, setGameState] = useState<GameState>({
@@ -540,7 +541,10 @@ export default function ScoringInterface({
         name: getCurrentBatterName(),
         isOpponent: gameState.isTopInning,
       }
-      const outcome = applyPitch(gameState, pitch, runner)
+      const outcome = applyPitch(gameState, pitch, runner, {
+        home: homeLineup.length,
+        away: awayPlayers.length,
+      })
       const inningBefore = gameState.inning
       const topBefore = gameState.isTopInning
       setGameState(outcome.state)
@@ -592,7 +596,10 @@ export default function ScoringInterface({
       }
       const inningBefore = gameState.inning
       const topBefore = gameState.isTopInning
-      const outcome = applyPlay(gameState, result as PlayResult, runner)
+      const outcome = applyPlay(gameState, result as PlayResult, runner, {
+        home: homeLineup.length,
+        away: awayPlayers.length,
+      })
       setGameState(outcome.state)
       const saved = await persistCompletedPa(
         result as PlayResult,
