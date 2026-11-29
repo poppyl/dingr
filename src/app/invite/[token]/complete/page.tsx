@@ -3,8 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { applyJob, jobFromStored, jobWords, prepareAccept } from '@/lib/invite-job'
-import { emptyPerson } from '@/lib/stacked-roles'
+import { jobFromStored, jobWords, prepareAccept } from '@/lib/invite-job'
 
 export default function CompleteInvitePage() {
   const params = useParams()
@@ -33,7 +32,12 @@ export default function CompleteInvitePage() {
         .eq('token', token)
         .single()
 
-      const decision = prepareAccept(true, inviteError || !invite ? null : invite.status)
+      const decision = prepareAccept(
+        true,
+        inviteError || !invite ? null : invite.status,
+        user.email,
+        invite?.email,
+      )
       if (decision.action === 'sign-in') {
         router.replace(`/invite/${token}`)
         return
@@ -56,47 +60,12 @@ export default function CompleteInvitePage() {
         return
       }
 
-      const { membershipTeamId } = applyJob(emptyPerson(null), job)
-      if (job.kind === 'club') {
-        const { error: roleError } = await supabase
-          .from('profile_club_roles')
-          .insert({ profile_id: user.id, role: job.role })
-        if (roleError && roleError.code !== '23505') {
-          setError('Failed to add the job. Please contact an admin.')
-          setStatus('error')
-          return
-        }
-      } else {
-        const { error: memberError } = await supabase
-          .from('team_members')
-          .insert({ team_id: membershipTeamId, profile_id: user.id })
-        if (memberError && memberError.code !== '23505') {
-          setError('Failed to add you to the team. Please contact an admin.')
-          setStatus('error')
-          return
-        }
-        const { error: roleError } = await supabase
-          .from('team_roles')
-          .insert({ profile_id: user.id, team_id: job.teamId, role: job.role })
-        if (roleError && roleError.code !== '23505') {
-          if (!memberError) {
-            await supabase
-              .from('team_members')
-              .delete()
-              .eq('profile_id', user.id)
-              .eq('team_id', job.teamId)
-          }
-          setError('Failed to add the job. Please contact an admin.')
-          setStatus('error')
-          return
-        }
+      const { error: acceptError } = await supabase.rpc('accept_invite', { invite_token: token })
+      if (acceptError) {
+        setError(acceptError.message || 'Failed to add the job. Please contact an admin.')
+        setStatus('error')
+        return
       }
-
-      // Mark invite as accepted
-      await supabase
-        .from('invites')
-        .update({ status: 'accepted' })
-        .eq('id', invite.id)
 
       setFinishedJob(jobWords(job))
       setStatus('success')

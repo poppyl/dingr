@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Signed-out HTTP checks for the login feature. Writes evidence files.
+set -euo pipefail
+PORT="${VERIFY_DINGR_PORT:-3000}"
+ORIGIN="http://127.0.0.1:${PORT}"
+EVIDENCE="${VERIFY_DINGR_EVIDENCE:-/opt/cursor/artifacts/verify-dingr}"
+mkdir -p "$EVIDENCE"
+
+curl -sS -D "$EVIDENCE/login-headers.txt" -o "$EVIDENCE/login-body.html" "$ORIGIN/login"
+curl -sS -D "$EVIDENCE/root-headers.txt" -o "$EVIDENCE/root-body.html" "$ORIGIN/" || true
+# Follow redirects once, record Location
+curl -sS -o /dev/null -D "$EVIDENCE/root-redirect.txt" "$ORIGIN/"
+
+grep -q "Edinburgh Baseball" "$EVIDENCE/login-body.html"
+echo "login page has Edinburgh Baseball" | tee "$EVIDENCE/login-proof.txt"
+
+if grep -qi '^location:' "$EVIDENCE/root-redirect.txt"; then
+  grep -i '^location:' "$EVIDENCE/root-redirect.txt" | tee -a "$EVIDENCE/login-proof.txt"
+fi
+
+echo "evidence in ${EVIDENCE}"

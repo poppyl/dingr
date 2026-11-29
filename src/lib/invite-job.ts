@@ -64,9 +64,24 @@ export function applyJob(person: StackedPerson, job: InviteJob) {
   }
 }
 
-export function prepareAccept(signedIn: boolean, status: string | null) {
+function emailsMatch(userEmail?: string | null, inviteEmail?: string | null) {
+  if (!userEmail || !inviteEmail) return false
+  return userEmail.trim().toLowerCase() === inviteEmail.trim().toLowerCase()
+}
+
+export function prepareAccept(
+  signedIn: boolean,
+  status: string | null,
+  userEmail?: string | null,
+  inviteEmail?: string | null,
+) {
   if (!signedIn) return { action: 'sign-in' as const }
-  if (status === 'pending') return { action: 'add' as const }
+  if (status === 'pending') {
+    if (!emailsMatch(userEmail, inviteEmail)) {
+      return { action: 'stop' as const, message: 'This invite was sent to a different email.' }
+    }
+    return { action: 'add' as const }
+  }
   if (status === 'accepted') {
     return { action: 'stop' as const, message: 'This invite has already been used.' }
   }

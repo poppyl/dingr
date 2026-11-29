@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Start one Next.js verify instance, or reuse the env's existing one on this port.
+# Refuses a second npm process. Does not double-drive.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
+PORT="${VERIFY_DINGR_PORT:-3000}"
+PIDFILE="/tmp/verify-dingr-${PORT}.pid"
+LOG="${VERIFY_DINGR_LOG:-/tmp/verify-dingr-${PORT}.log}"
+ORIGIN="http://127.0.0.1:${PORT}"
+
+if [[ -z "${NEXT_PUBLIC_SUPABASE_URL:-}" || -z "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}" ]]; then
+  echo "BLOCKED: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY. No .env is in git." >&2
+  exit 3
+fi
+
+ready() {
+  curl -sf "$ORIGIN/login" | grep -q "Edinburgh Baseball"
+}
+
+if ready; then
+  echo "reused" >"$PIDFILE"
+  echo "ready ${ORIGIN} reused=1"
+  exit 0
+fi
+
+if [[ -f "$PIDFILE" ]]; then
+  pid="$(cat "$PIDFILE")"
+  if [[ "$pid" != "reused" ]] && kill -0 "$pid" 2>/dev/null; then
+    echo "BLOCKED: verify-dingr already running on ${PORT} (pid ${pid}). Do not double-drive. Run bin/cleanup first." >&2
+    exit 2
+  fi
+  rm -f "$PIDFILE"
+fi
+
+cd "$ROOT"
+: >"$LOG"
+nohup env PORT="$PORT" npm run dev -- --hostname 0.0.0.0 --port "$PORT" >>"$LOG" 2>&1 &
+echo $! >"$PIDFILE"
+
+for i in $(seq 1 60); do
+  if ready; then
+    echo "ready ${ORIGIN} pid=$(cat "$PIDFILE")"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "BLOCKED: ${ORIGIN}/login never showed Edinburgh Baseball. See ${LOG}" >&2
+exit 4

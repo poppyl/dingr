@@ -41,12 +41,19 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const publicPaths = ['/login', '/invite', '/auth/callback', '/dev-login']
+  const publicPaths = ['/login', '/invite', '/auth/callback']
+  if (process.env.NODE_ENV === 'development') publicPaths.push('/dev-login')
   const isPublicPath = publicPaths.some(path => request.nextUrl.pathname.startsWith(path))
+
+  if (request.nextUrl.pathname.startsWith('/dev-login') && process.env.NODE_ENV !== 'development') {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    return NextResponse.redirect(url)
+  }
 
   if (!user && !isPublicPath) {
     const url = request.nextUrl.clone()
-    url.pathname = '/dev-login'
+    url.pathname = '/login'
     return NextResponse.redirect(url)
   }
 

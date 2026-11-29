@@ -1,17 +1,27 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
+export function safeNextPath(next: string | null): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//')) return '/dashboard'
+  return next
+}
+
+export function trustedForwardedHost(requestHost: string, forwardedHost: string | null): string | null {
+  if (!forwardedHost || forwardedHost !== requestHost) return null
+  return forwardedHost
+}
+
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url)
+  const { searchParams, origin, host } = new URL(request.url)
   const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/dashboard'
+  const next = safeNextPath(searchParams.get('next'))
 
   if (code) {
     const supabase = await createClient()
     const { error } = await supabase.auth.exchangeCodeForSession(code)
     
     if (!error) {
-      const forwardedHost = request.headers.get('x-forwarded-host')
+      const forwardedHost = trustedForwardedHost(host, request.headers.get('x-forwarded-host'))
       const isLocalEnv = process.env.NODE_ENV === 'development'
       
       if (isLocalEnv) {
@@ -24,6 +34,5 @@ export async function GET(request: Request) {
     }
   }
 
-  // Return to login with error
   return NextResponse.redirect(`${origin}/login?error=auth_failed`)
 }

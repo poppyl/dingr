@@ -30,6 +30,9 @@ yarn-error.log*
 # local env files
 .env*.local
 
+# git worktrees used by parallel agents
+.worktrees/
+
 # vercel
 .vercel
 
