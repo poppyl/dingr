@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Read-only: is this verify instance worth driving?
+set -euo pipefail
+PORT="${VERIFY_DINGR_PORT:-3000}"
+PIDFILE="/tmp/verify-dingr-${PORT}.pid"
+ORIGIN="http://127.0.0.1:${PORT}"
+
+if [[ -z "${NEXT_PUBLIC_SUPABASE_URL:-}" || -z "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}" ]]; then
+  echo "BLOCKED: missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY"
+  exit 3
+fi
+
+html="$(curl -sf "$ORIGIN/login" || true)"
+if ! printf '%s' "$html" | grep -q "Edinburgh Baseball"; then
+  echo "BLOCKED: ${ORIGIN}/login did not contain Edinburgh Baseball"
+  exit 4
+fi
+
+if [[ -f "$PIDFILE" ]]; then
+  echo "ok origin=${ORIGIN} launch=$(cat "$PIDFILE") login=Edinburgh Baseball"
+else
+  echo "ok origin=${ORIGIN} launch=external login=Edinburgh Baseball"
+fi
+exit 0
