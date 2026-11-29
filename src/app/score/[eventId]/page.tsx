@@ -29,14 +29,14 @@ export default async function ScoreGamePage({
     redirect(`/schedule/${eventId}`)
   }
 
-  // Check for existing session
   const { data: existingSession } = await supabase
     .from('scoring_sessions')
     .select('id')
     .eq('event_id', eventId)
-    .eq('scorer_profile_id', user.id)
     .in('status', ['in_progress', 'paused'])
-    .single()
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
 
   if (existingSession) {
     redirect(`/score/${eventId}/${existingSession.id}`)

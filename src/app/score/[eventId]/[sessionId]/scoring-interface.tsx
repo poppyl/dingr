@@ -7,7 +7,6 @@ import DiamondDisplay from './diamond-display'
 import PlayByPlayLog from './play-by-play-log'
 import BallInPlayMenu from './ball-in-play-menu'
 import FieldLocationPicker from './field-location-picker'
-import RunnerAdvancementModal from './runner-advancement-modal'
 import type { BaseState } from '@/types/scoring'
 import type { Batter } from '@/lib/batting-order'
 import {
@@ -27,6 +26,42 @@ function outResultForHit(hitType?: string): PlayResult {
   return 'groundout'
 }
 
+function countFromPitches(pitches?: { result?: string }[]) {
+  let balls = 0
+  let strikes = 0
+  for (const pitch of pitches || []) {
+    if (pitch.result === 'ball') balls += 1
+    else if (pitch.result === 'strike_called' || pitch.result === 'strike_swinging') strikes += 1
+    else if (pitch.result === 'strike_foul' && strikes < 2) strikes += 1
+  }
+  return { balls, strikes }
+}
+
+function runnerFromIds(
+  profileId: string | null | undefined,
+  opponentId: string | null | undefined,
+  homeOrder: Batter[],
+  awayOrder: Batter[],
+): Runner | null {
+  if (profileId) {
+    const batter = [...homeOrder, ...awayOrder].find((row) => row.id === profileId)
+    return { id: profileId, name: batter?.name || 'Runner', isOpponent: false }
+  }
+  if (opponentId) {
+    const batter = [...homeOrder, ...awayOrder].find((row) => row.id === opponentId)
+    return { id: opponentId, name: batter?.name || 'Runner', isOpponent: true }
+  }
+  return null
+}
+
+function runnerColumns(runner: Runner | null, base: 'first' | 'second' | 'third') {
+  const profile = runner && !runner.isOpponent ? runner.id : null
+  const opponent = runner?.isOpponent ? runner.id : null
+  if (base === 'first') return { runner_first_profile_id: profile, runner_first_opponent_id: opponent }
+  if (base === 'second') return { runner_second_profile_id: profile, runner_second_opponent_id: opponent }
+  return { runner_third_profile_id: profile, runner_third_opponent_id: opponent }
+}
+
 interface ScoringInterfaceProps {
   session: any
   currentState: BaseState | null
@@ -35,6 +70,7 @@ interface ScoringInterfaceProps {
   currentAtBat: any
   recentPlays: any[]
   userId: string
+  completedPaThisHalf?: number
 }
 
 const DEMO_HOME_LINEUP: Batter[] = [
@@ -84,7 +120,8 @@ export default function ScoringInterface({
   awayOrder,
   currentAtBat: initialAtBat,
   recentPlays: initialPlays,
-  userId
+  userId,
+  completedPaThisHalf = 0,
 }: ScoringInterfaceProps) {
   const supabase = createClient()
 
@@ -117,22 +154,27 @@ export default function ScoringInterface({
   const [showDemoPrompt, setShowDemoPrompt] = useState(false)
   const [needsNewAtBat, setNeedsNewAtBat] = useState(false)
 
+  const resumedCount = countFromPitches(initialAtBat?.pitches)
+  const isTopInning = initialAtBat?.result === 'in_progress' && typeof initialAtBat.is_home_team === 'boolean'
+    ? !initialAtBat.is_home_team
+    : (currentState?.is_top_inning ?? true)
+  const battingLen = isTopInning ? awayOrder.length : homeOrder.length
+  const slot = battingLen > 0 ? completedPaThisHalf % battingLen : 0
+
   // ===== GAME STATE =====
   const [gameState, setGameState] = useState<GameState>({
     inning: currentState?.inning || 1,
-    isTopInning: initialAtBat?.result === 'in_progress' && typeof initialAtBat.is_home_team === 'boolean'
-      ? !initialAtBat.is_home_team
-      : (currentState?.is_top_inning ?? true),
+    isTopInning,
     outs: currentState?.outs || 0,
-    balls: 0,
-    strikes: 0,
+    balls: resumedCount.balls,
+    strikes: resumedCount.strikes,
     homeScore: currentState?.home_score || 0,
     awayScore: currentState?.away_score || 0,
-    runnerFirst: null,
-    runnerSecond: null,
-    runnerThird: null,
-    homeBatterIndex: 0,
-    awayBatterIndex: 0,
+    runnerFirst: runnerFromIds(currentState?.runner_first_profile_id, currentState?.runner_first_opponent_id, homeOrder, awayOrder),
+    runnerSecond: runnerFromIds(currentState?.runner_second_profile_id, currentState?.runner_second_opponent_id, homeOrder, awayOrder),
+    runnerThird: runnerFromIds(currentState?.runner_third_profile_id, currentState?.runner_third_opponent_id, homeOrder, awayOrder),
+    homeBatterIndex: isTopInning ? 0 : slot,
+    awayBatterIndex: isTopInning ? slot : 0,
   })
 
   // ===== AT-BAT STATE =====
@@ -142,7 +184,6 @@ export default function ScoringInterface({
   // ===== UI STATE =====
   const [showBallInPlay, setShowBallInPlay] = useState(false)
   const [showFieldPicker, setShowFieldPicker] = useState(false)
-  const [showRunnerModal, setShowRunnerModal] = useState(false)
   const [pendingPlay, setPendingPlay] = useState<{hitType: string, outcome: string} | null>(null)
   const [recentPlays, setRecentPlays] = useState<any[]>(initialPlays || [])
   const [loading, setLoading] = useState(false)
@@ -151,7 +192,6 @@ export default function ScoringInterface({
   const [actionHistory, setActionHistory] = useState<ActionSnapshot[]>([])
   const [activityFeed, setActivityFeed] = useState<string[]>([])
   const [isOnline, setIsOnline] = useState(true)
-  const [offlineQueue, setOfflineQueue] = useState<any[]>([])
   const [scoringMode, setScoringMode] = useState(false)
   const atBatEpoch = useRef(0)
   
@@ -369,7 +409,7 @@ export default function ScoringInterface({
     gridX?: number,
     gridY?: number,
   ) => {
-    if (!currentAtBat) return
+    if (!currentAtBat) return false
     const batterName = demoMode ? currentAtBat._demoBatterName : getCurrentBatterName()
 
     try {
@@ -390,6 +430,8 @@ export default function ScoringInterface({
 
         if (error) {
           console.error('Supabase at_bat update error:', error.message, error.code, error.details)
+          setError('Failed to complete at-bat')
+          return false
         }
       }
 
@@ -423,15 +465,20 @@ export default function ScoringInterface({
           outs: next.outs,
           home_score: next.homeScore,
           away_score: next.awayScore,
+          ...runnerColumns(next.runnerFirst, 'first'),
+          ...runnerColumns(next.runnerSecond, 'second'),
+          ...runnerColumns(next.runnerThird, 'third'),
         })
       }
 
       addActivity(`${batterName} ${result.replace(/_/g, ' ')}${rbi > 0 ? ` (${rbi} RBI)` : ''}`)
       setCurrentAtBat(null)
       setNeedsNewAtBat(true)
+      return true
     } catch (err) {
       console.error('Error completing at-bat:', err)
       setError('Failed to complete at-bat')
+      return false
     }
   }, [currentAtBat, demoMode, getCurrentBatterName, saveSnapshot, supabase, session, updateInningScore, ensureInningScore, addActivity])
 
@@ -491,13 +538,16 @@ export default function ScoringInterface({
         name: getCurrentBatterName(),
         isOpponent: gameState.isTopInning,
       }
-      const outcome = applyPitch(gameState, pitch, runner)
+      const outcome = applyPitch(gameState, pitch, runner, {
+        home: homeLineup.length,
+        away: awayPlayers.length,
+      })
       const inningBefore = gameState.inning
       const topBefore = gameState.isTopInning
       setGameState(outcome.state)
       if (outcome.completed) {
         // applyPitch already ran applyPlay. Persisting must not call it again.
-        await persistCompletedPa(
+        const saved = await persistCompletedPa(
           outcome.completed,
           outcome.rbi,
           outcome.state,
@@ -505,6 +555,7 @@ export default function ScoringInterface({
           inningBefore,
           topBefore,
         )
+        if (saved === false) setGameState(gameState)
       } else {
         if (outcome.runs > 0) {
           updateInningScore(inningBefore, outcome.runs, !topBefore)
@@ -542,9 +593,12 @@ export default function ScoringInterface({
       }
       const inningBefore = gameState.inning
       const topBefore = gameState.isTopInning
-      const outcome = applyPlay(gameState, result as PlayResult, runner)
+      const outcome = applyPlay(gameState, result as PlayResult, runner, {
+        home: homeLineup.length,
+        away: awayPlayers.length,
+      })
       setGameState(outcome.state)
-      await persistCompletedPa(
+      const saved = await persistCompletedPa(
         result as PlayResult,
         outcome.rbi,
         outcome.state,
@@ -555,6 +609,7 @@ export default function ScoringInterface({
         gridX,
         gridY,
       )
+      if (saved === false) setGameState(gameState)
     } catch (err) {
       console.error('Error completing at-bat:', err)
       setError('Failed to complete at-bat')
@@ -586,17 +641,6 @@ export default function ScoringInterface({
       completeAtBat(play, 0, pendingPlay.hitType, x, y)
       setPendingPlay(null)
     }
-  }
-
-  // ===== QUICK RESULTS =====
-  const quickWalk = () => {
-    addActivity('Walk')
-    completeAtBat('walk', 0)
-  }
-
-  const quickStrikeout = () => {
-    addActivity('Strikeout')
-    completeAtBat('strikeout_swinging', 0)
   }
 
   // ===== DEMO MODE PROMPT =====
