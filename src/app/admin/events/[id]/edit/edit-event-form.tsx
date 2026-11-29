@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { londonCivilIso, londonHm, londonYmd } from '@/lib/local-date'
 import { useRouter } from 'next/navigation'
 
 const BOBBY_THOMPSON_FIELD = 'Bobby Thompson Field, 17 Warriston Cres, Edinburgh EH3 5LB'
@@ -46,13 +47,9 @@ interface EditEventFormProps {
 }
 
 export default function EditEventForm({ event, teams, opponents, umpires }: EditEventFormProps) {
-  const startDateTime = new Date(event.start_time)
-  
   const [description, setDescription] = useState(event.description || '')
-  const [date, setDate] = useState(startDateTime.toISOString().split('T')[0])
-  const [startTime, setStartTime] = useState(
-    startDateTime.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  )
+  const [date, setDate] = useState(londonYmd(event.start_time))
+  const [startTime, setStartTime] = useState(londonHm(event.start_time))
   const [teamId, setTeamId] = useState(event.team_id)
   const [opponentId, setOpponentId] = useState(event.opponent_team_id || '')
   const [isHomeGame, setIsHomeGame] = useState(event.is_home_game ?? true)
@@ -87,11 +84,9 @@ export default function EditEventForm({ event, teams, opponents, umpires }: Edit
     setLoading(true)
     setError(null)
 
-    const startDateTime = `${date}T${startTime}:00`
-
     const eventData: any = {
       description: description || null,
-      start_time: startDateTime,
+      start_time: londonCivilIso(date, startTime),
       status,
     }
 

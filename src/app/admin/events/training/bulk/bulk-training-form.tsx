@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { localYmd } from '@/lib/local-date'
 import { useRouter } from 'next/navigation'
 
 const BOBBY_THOMPSON_FIELD = 'Bobby Thompson Field, 17 Warriston Cres, Edinburgh EH3 5LB'
@@ -55,9 +56,7 @@ export default function BulkTrainingForm({ teams, userId }: BulkTrainingFormProp
       return result
     }
 
-    const formatDate = (date: Date): string => {
-      return date.toISOString().split('T')[0]
-    }
+    const formatDate = (date: Date): string => localYmd(date)
 
     const getDayName = (date: Date): string => {
       return date.toLocaleDateString('en-GB', { weekday: 'long' })
